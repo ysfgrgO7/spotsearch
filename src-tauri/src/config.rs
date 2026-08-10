@@ -33,6 +33,10 @@ fn default_hide_on_blur() -> bool {
     true
 }
 
+fn default_enable_shortcut() -> bool {
+    false
+}
+
 fn default_shortcut() -> String {
     "Alt+Shift+Space".to_string()
 }
@@ -71,6 +75,8 @@ pub struct AppConfig {
     pub max_depth: usize,
     #[serde(default = "default_hide_on_blur")]
     pub hide_on_blur: bool,
+    #[serde(default = "default_enable_shortcut")]
+    pub enable_shortcut: bool,
     #[serde(default = "default_shortcut")]
     pub shortcut: String,
     #[serde(default = "default_web_browser")]
@@ -142,6 +148,7 @@ impl Default for AppConfig {
             .collect(),
             max_depth: 7,
             hide_on_blur: true,
+            enable_shortcut: default_enable_shortcut(),
             shortcut: default_shortcut(),
             web_browser: default_web_browser(),
             web_search_template: default_web_search_template(),

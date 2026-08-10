@@ -66,12 +66,19 @@
         </div>
 
         <div class="form-group" style="margin-top: 24px;">
-          <label for="shortcut-input">Global Shortcut</label>
-          <div style="display: flex; gap: 8px;">
+          <div class="checkbox-container">
+            <input type="checkbox" id="enable-shortcut-input">
+            <label for="enable-shortcut-input" style="display: flex; align-items: center; gap: 8px;">
+              Global Shortcut
+              <span class="beta-badge">BETA</span>
+            </label>
+          </div>
+          <span class="input-hint">Enable a system-wide hotkey to toggle SpotSearch from anywhere.</span>
+          <div id="shortcut-input-container" style="display: flex; gap: 8px; margin-top: 8px; transition: opacity 0.2s ease;">
             <input type="text" id="shortcut-input" readonly placeholder="Click to record..." spellcheck="false" style="cursor: pointer; text-align: center; flex: 1;">
             <button id="reset-shortcut-btn" class="secondary-btn" style="padding: 0 16px; height: 38px;">Reset</button>
           </div>
-          <span class="input-hint">If you need to set a supre keybind use your DE system setiings anything else you can do here.</span>
+          <span class="input-hint" style="margin-top: 4px;">If you need to set a super keybind use your DE system settings, anything else you can do here.</span>
         </div>
 
         <div class="form-group" style="margin-top: 24px;">
@@ -87,9 +94,11 @@
         </div>
 
         <div class="form-group" style="margin-top: 24px;">
-          <label for="terminal-input">Terminal Emulator Command</label>
-          <input type="text" id="terminal-input" placeholder="e.g. default, kitty, alacritty, gnome-terminal" spellcheck="false">
-          <span class="input-hint">Terminal command to run command-line apps. Leave as 'default' for auto-detection.</span>
+          <label for="terminal-select">Terminal Emulator Command</label>
+          <select id="terminal-select">
+            <option value="default">default (auto-detect)</option>
+          </select>
+          <span class="input-hint">Terminal command to run command-line apps. Select from detected system terminal emulators.</span>
         </div>
 
         <div class="form-group" style="margin-top: 24px;">
@@ -103,7 +112,7 @@
       <div id="ai" class="tab-content">
         <h2>AI Integration</h2>
         <p class="tab-desc">SpotSearch AI is powered by Google's Antigravity CLI (agy).</p>
-        
+
         <div class="form-group" style="margin-top: 24px;">
           <label>Antigravity CLI Status</label>
           <div style="padding: 16px; border-radius: 8px; background: rgba(0,0,0,0.2); border: 1px solid rgba(255,255,255,0.05); display: flex; align-items: center; justify-content: space-between; margin-top: 8px;">
@@ -111,7 +120,7 @@
                 <div id="agy-status-icon"></div>
                 <div id="agy-status-text" style="font-weight: 500;">Checking status...</div>
              </div>
-             <a href="https://github.com/google/antigravity" target="_blank" style="color: var(--accent-bar); text-decoration: none; font-size: 14px; font-weight: 500;">Visit Website</a>
+             <a href="https://antigravity.google/" target="_blank" style="color: var(--accent-bar); text-decoration: none; font-size: 14px; font-weight: 500;">Visit Website</a>
           </div>
           <span id="agy-status-hint" class="input-hint" style="margin-top: 8px;"></span>
         </div>
@@ -261,7 +270,7 @@
               <span id="latest-version-display" class="version-val">--</span>
             </div>
           </div>
-          
+
           <div id="update-message" class="update-message">
             Click 'Check for Updates' to see if a newer version is available from your local repository.
           </div>
@@ -280,7 +289,7 @@
             <div class="progress-bar-track">
               <div id="progress-bar-fill" class="progress-bar-fill"></div>
             </div>
-            
+
             <div class="log-container-header">
               <span>Compilation Logs</span>
               <button id="copy-log-btn" class="copy-log-btn" title="Copy logs to clipboard">Copy Logs</button>

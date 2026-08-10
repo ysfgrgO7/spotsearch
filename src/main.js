@@ -1,5 +1,5 @@
-const { invoke } = window.__TAURI__.core;
-const { listen } = window.__TAURI__.event;
+import { api } from "./js/api.js";
+
 
 let inputEl;
 let resultsEl;
@@ -47,7 +47,7 @@ window.addEventListener("DOMContentLoaded", () => {
   inputEl.focus();
 
   // Load custom theme
-  invoke("get_config")
+  api.getConfig()
     .then((config) => {
       if (config && config.theme) {
         applyTheme(config.theme);
@@ -58,14 +58,14 @@ window.addEventListener("DOMContentLoaded", () => {
     });
 
   // Listen for live theme updates from settings
-  listen("theme-changed", (event) => {
+  api.listen("theme-changed", (event) => {
     if (event.payload) {
       applyTheme(event.payload);
     }
   });
 
   // Listen for AI chunks
-  listen("ai-chunk", (event) => {
+  api.listen("ai-chunk", (event) => {
     const aiContent = document.getElementById("ai-content");
     if (!hasAiResponded) {
       aiContent.innerHTML = "";
@@ -81,11 +81,11 @@ window.addEventListener("DOMContentLoaded", () => {
     aiContent.scrollTop = aiContent.scrollHeight;
   });
 
-  listen("ai-done", () => {
+  api.listen("ai-done", () => {
     isAiRunning = false;
   });
 
-  listen("ai-error", (event) => {
+  api.listen("ai-error", (event) => {
     const aiContent = document.getElementById("ai-content");
     aiContent.innerHTML = `<div style="color: var(--danger);">${event.payload}</div>`;
     isAiRunning = false;
@@ -111,10 +111,10 @@ window.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       e.preventDefault();
-      invoke("hide_window");
+      api.hideWindow();
     } else if (e.key === "," && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
-      invoke("open_settings");
+      api.openSettings();
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
       if (selectedIndex < currentResults.length - 1) {
@@ -137,7 +137,7 @@ window.addEventListener("DOMContentLoaded", () => {
           hasAiResponded = false;
           const aiContent = document.getElementById("ai-content");
           aiContent.innerHTML = `<div style="text-align: center; margin-top: 20px; color: var(--accent-bar);">Thinking...</div>`;
-          invoke("ask_ai", { query: aiQuery });
+          api.askAi(aiQuery);
         }
       } else {
         if (currentResults.length > 0) {
@@ -150,7 +150,7 @@ window.addEventListener("DOMContentLoaded", () => {
   const settingsBtn = document.getElementById("settings-btn");
   if (settingsBtn) {
     settingsBtn.addEventListener("click", () => {
-      invoke("open_settings");
+      api.openSettings();
     });
   }
 
@@ -307,7 +307,7 @@ async function search(query) {
   const mySearchId = ++searchId;
 
   try {
-    const results = await invoke("search", { query });
+    const results = await api.search(query);
     if (mySearchId === searchId) {
       currentResults = results;
       
@@ -565,12 +565,12 @@ async function openResult(result) {
     currentResults = [];
     updateVisibility("");
     renderResults();
-    await invoke("hide_window");
+    await api.hideWindow();
     return;
   }
 
   try {
-    await invoke("open_result", { result });
+    await api.openResult(result);
     inputEl.value = "";
     currentResults = [];
     updateVisibility("");

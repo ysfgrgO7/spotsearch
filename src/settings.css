@@ -181,7 +181,8 @@ h3 {
   border-radius: 6px;
 }
 
-input[type="text"] {
+input[type="text"],
+select {
   background-color: var(--bg-dark);
   border: 1px solid var(--border-color);
   border-radius: var(--radius);
@@ -194,7 +195,23 @@ input[type="text"] {
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 
-input[type="text"]:focus {
+select {
+  cursor: pointer;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 16px center;
+  padding-right: 40px;
+}
+
+select option {
+  background-color: var(--bg-dark);
+  color: #ffffff;
+  padding: 8px 12px;
+}
+
+input[type="text"]:focus,
+select:focus {
   border-color: var(--border-focus);
   box-shadow: 0 0 0 3px rgba(133, 96, 246, 0.15), inset 0 1px 2px rgba(0, 0, 0, 0.2);
 }
@@ -410,6 +427,20 @@ input[type="color"]::-webkit-color-swatch {
 
 .tag:hover {
   background-color: rgba(255, 255, 255, 0.08);
+}
+
+.beta-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  background: linear-gradient(135deg, rgba(133, 96, 246, 0.25), rgba(192, 132, 252, 0.25));
+  color: #c084fc;
+  border: 1px solid rgba(192, 132, 252, 0.35);
+  padding: 1.5px 6px;
+  border-radius: 6px;
+  text-transform: uppercase;
+  display: inline-block;
+  line-height: 1.2;
 }
 
 .tag-remove {

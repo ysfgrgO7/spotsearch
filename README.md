@@ -1,267 +1,207 @@
 # SpotSearch Launcher
 
-A lightweight, fast, floating search bar for Linux, built with Tauri v2 and Vite.
+SpotSearch is a fast, lightweight, floating search launcher for **Linux** and **Windows**, built with Tauri v2, Rust, and JavaScript.
 
-SpotSearch provides instant access to application launching and file indexing, resembling a sleek Spotlight-like or Raycast-like experience.
+SpotSearch provides instant desktop search, application launching, file indexing, web search, dynamic inline calculator, custom styling, and an AI assistant—delivering a sleek Spotlight/Raycast-like experience.
 
 ---
 
 ## 🚀 Features
 
-- **Global Hotkey:** Press `Alt+Shift+Space` to instantly toggle the launcher overlay.
-- **Sleek Floating UI:** A gorgeous, glassmorphic, and borderless search bar centered on your screen.
-- **Application Discovery:** Automatically indexes and runs desktop applications from `/usr/share/applications` and local user applications.
-- **File Search:** Fast indexer backend in Rust for finding files instantly as you type.
-- **AI Assistant:** Instantly chat with Google's AI models. (Powered by the Antigravity CLI, `agy`). Just prefix your search with `>`
-- **Hyprland Optimization:** Natively supports window floating rules for the Hyprland Wayland compositor.
+- **Cross-Platform:** Native support for both **Linux** (Wayland & X11) and **Windows** (10 / 11).
+- **Global Hotkey:** Toggle the launcher overlay with `Alt+Shift+Space` (or your customized global shortcut).
+- **Instant Search:** Fast SQLite FTS5 file indexing engine written in Rust.
+- **App Launcher:**
+  - **Linux:** Automatically indexes `.desktop` application entries.
+  - **Windows:** Automatically indexes Start Menu shortcuts (`.lnk`, `.url`, `.exe`).
+- **AI Assistant:** Instant AI session streaming via `>` prompt (powered by `agy` / Antigravity CLI).
+- **Inline Calculator:** Type math expressions like `(45 * 12) + 5%` for real-time calculation.
+- **Web Search & Direct URLs:** Open web search queries or custom browser search engines directly.
+- **Terminal Emulator Support:** Configurable terminal execution for CLI tools (`vim`, `htop`, `btop`, etc.).
+- **Live Customization:** Theme colors, backdrop blur, window radius, search directories, and exclusion filters.
+- **Auto Update Engine:** Built-in update checking and single-click update installation.
 
 ---
 
-## 🛠️ System Prerequisites & Dependencies
+## 💻 Installation & Setup
 
-To build or run SpotSearch on any Linux distribution, you need **Rust**, **Node.js**, and several core system libraries (development headers for `webkit2gtk`, `gtk3`, `openssl`, etc.).
+Choose your operating system below for complete setup instructions.
 
-Find the installation commands for your specific Linux distribution below:
+### 🐧 Linux Installation
 
-### 1. Install Rust & Cargo
-
-Regardless of your Linux distro, install Rust via `rustup` (the official installer):
-
-```bash
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-```
-
-Make sure to restart your shell or run `source "$HOME/.cargo/env"` to apply the PATH changes.
-
-### 2. Install Node.js & npm
-
-Ensure you have **Node.js** (v18 or higher recommended) and **npm** installed. Use your package manager or tools like [fnm](https://github.com/Schniz/fnm) or [nvm](https://github.com/nvm-sh/nvm).
-
-### 3. Install Distro-Specific Dependencies
-
-#### 📦 Ubuntu / Debian / Pop!\_OS / Linux Mint
+#### Option 1: Automatic Script (Recommended)
+Run the automated installation script, which detects your Linux distribution, checks system dependencies, builds the release binary, and configures user paths:
 
 ```bash
-sudo apt update
-sudo apt install -y build-essential curl wget file libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+git clone https://github.com/your-username/spotsearch.git
+cd spotsearch
+bash install.sh
 ```
 
-#### 📦 Fedora / RHEL
-
+#### Option 2: Automated `.deb` / Package Install
 ```bash
-sudo dnf check-update
-sudo dnf groupinstall -y "C Development Tools and Libraries"
-sudo dnf install -y webkitgtk4.1-devel openssl-devel curl wget libappindicator-gtk3-devel librsvg2-devel
-```
-
-#### 📦 Arch Linux / Manjaro
-
-```bash
-sudo pacman -Syu --needed base-devel curl wget openssl webkit2gtk-4.1 libappindicator-gtk3 librsvg
-```
-
-#### 📦 openSUSE
-
-```bash
-sudo zypper refresh
-sudo zypper install -y -t pattern devel_C_C++
-sudo zypper install -y webkit2gtk3-soup2-devel gtk3-devel libappindicator3-devel librsvg2-devel libopenssl-devel curl wget
-```
-
-#### ❄️ NixOS
-
-You can use a Nix development shell. Create a `shell.nix` in the project root with the following contents, then run `nix-shell` to enter the environment:
-
-```nix
-{ pkgs ? import <nixpkgs> { } }:
-
-pkgs.mkShell {
-  nativeBuildInputs = with pkgs; [
-    pkg-config
-    gobject-introspection
-    cargo
-    cargo-tauri
-    nodejs
-  ];
-  buildInputs = with pkgs; [
-    at-spi2-atk
-    atkmm
-    cairo
-    gdk-pixbuf
-    glib
-    gtk3
-    harfbuzz
-    librsvg
-    libsoup_3
-    pango
-    webkitgtk_4_1
-    openssl
-  ];
-}
-```
-
----
-
-## 💻 Development
-
-Once system dependencies are ready, clone this repository and run the local development server:
-
-1. **Install Node dependencies:**
-
-   ```bash
-   npm install
-   ```
-
-2. **Run in development mode:**
-   ```bash
-   npm run tauri dev
-   ```
-
----
-
-## 🏗️ Building and Packaging
-
-To compile a highly optimized release build of the application:
-
-```bash
+npm install
 npm run tauri build
-```
-
-This compiles the Rust backend and packages the frontend. The build outputs will be created under:
-
-- **`.deb` package:** `src-tauri/target/release/bundle/deb/tauri-app_*.deb` (for Debian-based distros)
-- **`AppImage`:** `src-tauri/target/release/bundle/appimage/tauri-app_*.AppImage` (portable binary for any distro)
-- **Raw Executable:** `src-tauri/target/release/tauri-app`
-
----
-
-## 📦 How to Install
-
-Depending on your distribution, choose one of the following installation methods:
-
-### Method 1: Using the Debian Package (`.deb`)
-
-For Ubuntu, Debian, Pop!\_OS, etc., install the built `.deb` using `apt`:
-
-```bash
 sudo apt install ./src-tauri/target/release/bundle/deb/tauri-app_*.deb
 ```
 
-This installs the app system-wide and automatically integrates it into your desktop application menus.
-
-### Method 2: Manual Binary Installation (Any Distro)
-
-You can manually install the raw executable as a system-wide CLI tool:
-
+#### Option 3: Manual Binary Install
 ```bash
-sudo cp src-tauri/target/release/tauri-app /usr/local/bin/spotsearch
-sudo chmod +x /usr/local/bin/spotsearch
-```
+npm install
+npm run tauri build
 
-Or a user-specific installation (does not require root):
-
-```bash
 mkdir -p ~/.local/bin
 cp src-tauri/target/release/tauri-app ~/.local/bin/spotsearch
 chmod +x ~/.local/bin/spotsearch
 ```
 
-_(Make sure `~/.local/bin` is in your system's `PATH`!)_
+---
 
-### Method 3: Using the Portable AppImage (Any Distro)
+### 🪟 Windows Installation
 
-Copy the `AppImage` to your user binary directory:
+#### Option 1: PowerShell Script (Recommended)
+Run the automated PowerShell installer script in an elevated or standard PowerShell window:
 
-```bash
-mkdir -p ~/.local/bin
-cp src-tauri/target/release/bundle/appimage/tauri-app_*.AppImage ~/.local/bin/spotsearch
-chmod +x ~/.local/bin/spotsearch
+```powershell
+git clone https://github.com/your-username/spotsearch.git
+cd spotsearch
+.\install.ps1
 ```
+*The installer automatically builds the application, copies `spotsearch.exe` to `%LOCALAPPDATA%\spotsearch`, adds it to your User `PATH`, and creates a Start Menu shortcut.*
+
+#### Option 2: Manual Windows Build
+```powershell
+npm install
+npm run tauri build
+```
+The compiled binary will be available at `src-tauri\target\release\spotsearch.exe`.
+
+---
+
+## 🛠️ System Prerequisites & Dependencies
+
+### Prerequisites for Building
+
+- **Node.js** (v18 or higher) and **npm**
+- **Rust** & **Cargo** (`rustup target add ...`)
+
+#### Linux Build Dependencies
+
+- **Ubuntu / Debian / Mint / Pop!_OS:**
+  ```bash
+  sudo apt update
+  sudo apt install -y build-essential curl wget file libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libgtk-layer-shell-dev
+  ```
+
+- **Fedora / RHEL:**
+  ```bash
+  sudo dnf groupinstall -y "C Development Tools and Libraries"
+  sudo dnf install -y webkitgtk4.1-devel openssl-devel curl wget libappindicator-gtk3-devel librsvg2-devel gtk-layer-shell-devel
+  ```
+
+- **Arch Linux / Manjaro:**
+  ```bash
+  sudo pacman -Syu --needed base-devel curl wget openssl webkit2gtk-4.1 libappindicator-gtk3 librsvg gtk-layer-shell
+  ```
+
+#### Windows Build Dependencies
+- **C++ Build Tools** (Visual Studio Build Tools with C++ workload)
+- **Rust** (`rustup`) & **Node.js**
+
+---
+
+## 🎯 Usage Guide
+
+### 🔍 Launching & Basic Navigation
+
+- **Show / Hide Bar:** `Alt+Shift+Space` (or your configured shortcut).
+- **Open Settings:** Click the gear icon or press `Ctrl + ,` (`Cmd + ,`).
+- **Navigate Results:** `Up Arrow` / `Down Arrow`
+- **Execute / Open Result:** `Enter`
+- **Dismiss Bar:** `Escape`
+
+---
+
+### 🤖 Using SpotSearch AI Assistant
+
+To query the local AI assistant directly from SpotSearch:
+
+1. Type `>` followed by your question or prompt:
+   ```text
+   > How do I split strings in Rust?
+   ```
+2. Press **Enter**.
+3. SpotSearch streams responses live in the launcher interface.
+
+*(Note: AI features utilize the `agy` CLI tool. SpotSearch includes a built-in status checker in **Settings -> AI**).*
+
+---
+
+### 🧮 Inline Math Calculator
+
+Type any standard math expression directly into the search field:
+```text
+125 * 4.5
+(100 - 15) / 2
+150 + 10%
+```
+The result is calculated instantly inline with a one-click copy option.
+
+---
+
+### ⚙️ Settings & Configuration
+
+Press `Ctrl + ,` to open the Settings UI, where you can configure:
+
+- **General:** Maximum folder indexing depth, hide on blur, enable/disable global shortcuts.
+- **Search Paths:** Custom directories for file indexing (e.g. `~/Documents`, `D:\Projects`).
+- **Exclusions:** Filter out heavy directories (`node_modules`, `.git`, `target`) or file extensions.
+- **Terminal & Browser:** Select default browser templates and terminal emulators (e.g. `wt.exe`, `powershell`, `alacritty`, `kitty`).
+- **Appearance:** Customizable background colors, text colors, accent highlights, border radius, and glassmorphism backdrop blur.
+- **Updates:** Check for new releases and perform 1-click auto updates.
 
 ---
 
 ## 🖥️ Window Manager & Desktop Integrations
 
-SpotSearch is designed to be fully desktop-agnostic. Rather than managing complex, fragile internal key capture libraries, SpotSearch relies entirely on your window manager (WM) or desktop environment (DE) for global hotkeys. 
-
-When you configure a keyboard shortcut to call `spotsearch --toggle`, your system instantly sends an IPC message to the running daemon, toggling the launcher in less than **2ms**.
-
----
-
-### 👑 1. Hyprland Configuration (Recommended)
-
-Add the following rules to your `~/.config/hypr/hyprland.conf` to make SpotSearch overlay perfectly and toggle seamlessly:
-
-#### 🪟 Window Rules
-Make sure SpotSearch is registered to float, pin on top of all virtual desktops, gain focus immediately, and stay centered without window borders or drop-shadow clipping:
-
+### Hyprland (Wayland)
+Add these rules to `~/.config/hypr/hyprland.conf`:
 ```ini
-# SpotSearch Overlay Window Rules
 windowrulev2 = float, class:^(spotsearch)$, title:^(SpotSearch)$
 windowrulev2 = pin, class:^(spotsearch)$, title:^(SpotSearch)$
 windowrulev2 = stayfocused, class:^(spotsearch)$, title:^(SpotSearch)$
 windowrulev2 = noborder, class:^(spotsearch)$, title:^(SpotSearch)$
 windowrulev2 = noshadow, class:^(spotsearch)$, title:^(SpotSearch)$
 windowrulev2 = center, class:^(spotsearch)$, title:^(SpotSearch)$
-```
 
-#### 🎮 Keyboard Shortcut
-Bind your preferred hotkey (e.g. `Alt+Shift+Space` or `Super+D`) to toggle the launcher:
-
-```ini
-# Toggle SpotSearch Overlay
-bind = SUPER, Space, exec, spotsearch --toggle
-```
-
-#### ⚙️ Autostart Daemon
-To have SpotSearch run quietly in the background on startup:
-
-```ini
-# Start SpotSearch Daemon
+bind = ALT SHIFT, Space, exec, spotsearch --toggle
 exec-once = spotsearch
 ```
 
----
-
-### 🪵 2. i3 / Sway Configuration
-
-Add these settings to your Sway configuration (`~/.config/sway/config`) or i3 configuration (`~/.config/i3/config`):
-
-#### 🪟 Window Rules & Position
+### i3 / Sway
+Add to `~/.config/sway/config` or `~/.config/i3/config`:
 ```ini
-# Floating rules for SpotSearch
 for_window [class="spotsearch" title="SpotSearch"] floating enable, border none, move position center, sticky enable
-```
-
-#### 🎮 Keyboard Shortcut
-```ini
-# Toggle shortcut
-bindsym Mod4+space exec spotsearch --toggle
-```
-
-#### ⚙️ Autostart Daemon
-```ini
-# Autostart daemon
+bindsym Mod1+Shift+space exec spotsearch --toggle
 exec --no-startup-id spotsearch
 ```
 
 ---
 
-### 🖥️ 3. GNOME / KDE / XFCE
+## 💻 Development & Building
 
-Traditional desktop environments can bind the toggle command natively via system settings:
+Run locally in development mode:
+```bash
+npm run tauri dev
+```
 
-1. Open **System Settings** -> **Keyboard** -> **Keyboard Shortcuts** (or Custom Shortcuts).
-2. Add a new custom shortcut:
-   - **Name:** `Toggle SpotSearch`
-   - **Command:** `spotsearch --toggle`
-   - **Shortcut:** Press `Alt+Shift+Space` (or your preferred combination).
+Build production bundle:
+```bash
+npm run tauri build
+```
 
-To add SpotSearch to autostart:
-- Search for **Startup Applications** in your menu, click **Add**, and input `spotsearch` as the command.
-- Alternatively, copy the `.desktop` launcher to your autostart directory:
-  ```bash
-  mkdir -p ~/.config/autostart
-  cp ~/.local/share/applications/spotsearch.desktop ~/.config/autostart/
-  ```
+---
 
+## 📜 License
+
+MIT License. Built with Rust & Tauri.

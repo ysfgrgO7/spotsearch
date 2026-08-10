@@ -1,5 +1,5 @@
-const { invoke } = window.__TAURI__.core;
-const { emit } = window.__TAURI__.event;
+import { api } from "./js/api.js";
+
 
 let currentConfig = {
   theme: {
@@ -24,11 +24,13 @@ const tabContents = document.querySelectorAll(".tab-content");
 const depthInput = document.getElementById("depth-input");
 const depthVal = document.getElementById("depth-val");
 const hideOnBlurInput = document.getElementById("hide-on-blur-input");
+const enableShortcutInput = document.getElementById("enable-shortcut-input");
+const shortcutInputContainer = document.getElementById("shortcut-input-container");
 const shortcutInput = document.getElementById("shortcut-input");
 const resetShortcutBtn = document.getElementById("reset-shortcut-btn");
 const webBrowserInput = document.getElementById("web-browser-input");
 const webSearchTemplateInput = document.getElementById("web-search-template-input");
-const terminalInput = document.getElementById("terminal-input");
+const terminalSelect = document.getElementById("terminal-select");
 const terminalAppsInput = document.getElementById("terminal-apps-input");
 const pathsList = document.getElementById("paths-list");
 const newPathInput = document.getElementById("new-path-input");
@@ -72,7 +74,7 @@ window.addEventListener("DOMContentLoaded", async () => {
 
 async function checkCurrentVersion() {
   try {
-    const updateInfo = await invoke("check_for_updates");
+    const updateInfo = await api.checkForUpdates();
     if (updateInfo) {
       currentVersionDisplay.textContent = updateInfo.current_version;
     }
@@ -110,7 +112,7 @@ async function checkAgyStatus() {
   hintEl.textContent = "";
 
   try {
-    const isInstalled = await invoke("check_agy_status");
+    const isInstalled = await api.checkAgyStatus();
     if (isInstalled) {
       iconEl.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>';
       textEl.textContent = "Installed and Ready";
@@ -131,16 +133,52 @@ async function checkAgyStatus() {
 // Load current configuration from backend
 async function loadConfig() {
   try {
-    currentConfig = await invoke("get_config");
+    currentConfig = await api.getConfig();
     
     // Fill General inputs
     depthInput.value = currentConfig.max_depth;
     depthVal.textContent = currentConfig.max_depth;
     hideOnBlurInput.checked = currentConfig.hide_on_blur !== false;
+    enableShortcutInput.checked = !!currentConfig.enable_shortcut;
+    if (shortcutInputContainer) {
+      shortcutInputContainer.style.opacity = enableShortcutInput.checked ? "1" : "0.4";
+      shortcutInputContainer.style.pointerEvents = enableShortcutInput.checked ? "auto" : "none";
+    }
     shortcutInput.value = currentConfig.shortcut || "Alt+Shift+Space";
     webBrowserInput.value = currentConfig.web_browser || "default";
     webSearchTemplateInput.value = currentConfig.web_search_template || "https://www.google.com/search?q={query}";
-    terminalInput.value = currentConfig.terminal || "default";
+    
+    // Populate terminal dropdown dynamically
+    try {
+      const installedTerms = await api.getInstalledTerminals();
+      terminalSelect.innerHTML = "";
+      
+      const currentTerm = currentConfig.terminal || "default";
+      let matched = false;
+
+      (installedTerms || ["default"]).forEach((term) => {
+        const option = document.createElement("option");
+        option.value = term;
+        option.textContent = term === "default" ? "default (auto-detect)" : term;
+        if (term === currentTerm) {
+          option.selected = true;
+          matched = true;
+        }
+        terminalSelect.appendChild(option);
+      });
+
+      // If custom terminal binary set in config is not in installed list, add it as custom option
+      if (!matched && currentTerm && currentTerm !== "default") {
+        const customOption = document.createElement("option");
+        customOption.value = currentTerm;
+        customOption.textContent = `${currentTerm} (custom)`;
+        customOption.selected = true;
+        terminalSelect.appendChild(customOption);
+      }
+    } catch (e) {
+      console.error("Failed to load installed terminals", e);
+    }
+
     terminalAppsInput.value = (currentConfig.terminal_apps || []).join(", ");
 
     // Fill Appearance inputs
@@ -285,9 +323,7 @@ function applyTheme(colors) {
     root.style.setProperty('--backdrop-blur', `${colors.backdrop_blur}px`);
   }
   
-  if (typeof emit === 'function') {
-    emit("theme-changed", colors);
-  }
+  api.emit("theme-changed", colors);
 }
 
 // Show Toast Status Messages
@@ -327,12 +363,21 @@ function setupEventListeners() {
     currentConfig.hide_on_blur = e.target.checked;
   });
 
+  // Enable Global Shortcut checkbox listener
+  enableShortcutInput.addEventListener("change", (e) => {
+    currentConfig.enable_shortcut = e.target.checked;
+    if (shortcutInputContainer) {
+      shortcutInputContainer.style.opacity = e.target.checked ? "1" : "0.4";
+      shortcutInputContainer.style.pointerEvents = e.target.checked ? "auto" : "none";
+    }
+  });
+
   // Shortcut recording logic
   let isRecordingShortcut = false;
 
   shortcutInput.addEventListener("click", async () => {
     isRecordingShortcut = true;
-    await invoke("unregister_shortcut");
+    await api.unregisterShortcut();
     shortcutInput.value = "Recording... Press keys";
     shortcutInput.style.borderColor = "var(--accent-bar)";
     shortcutInput.focus();
@@ -341,7 +386,7 @@ function setupEventListeners() {
   shortcutInput.addEventListener("blur", async () => {
     if (isRecordingShortcut) {
       isRecordingShortcut = false;
-      await invoke("register_shortcut");
+      await api.registerShortcut();
       shortcutInput.value = currentConfig.shortcut || "Alt+Shift+Space";
       shortcutInput.style.borderColor = "";
     }
@@ -373,7 +418,7 @@ function setupEventListeners() {
     if (key === " ") key = "space";
     else if (key === "Escape") {
       isRecordingShortcut = false;
-      await invoke("register_shortcut");
+      await api.registerShortcut();
       shortcutInput.value = currentConfig.shortcut || "Alt+Shift+Space";
       shortcutInput.style.borderColor = "";
       return;
@@ -409,7 +454,7 @@ function setupEventListeners() {
     shortcutInput.value = shortcutStr;
     currentConfig.shortcut = shortcutStr;
     isRecordingShortcut = false;
-    await invoke("register_shortcut");
+    await api.registerShortcut();
     shortcutInput.style.borderColor = "";
     shortcutInput.blur();
   });
@@ -429,9 +474,9 @@ function setupEventListeners() {
     currentConfig.web_search_template = e.target.value.trim();
   });
 
-  // Terminal input change listener
-  terminalInput.addEventListener("input", (e) => {
-    currentConfig.terminal = e.target.value.trim();
+  // Terminal select change listener
+  terminalSelect.addEventListener("change", (e) => {
+    currentConfig.terminal = e.target.value;
   });
 
   // Terminal Apps input change listener
@@ -534,7 +579,7 @@ function setupEventListeners() {
   saveBtn.addEventListener("click", async () => {
     try {
       // Call Rust backend to save
-      await invoke("save_config", { newConfig: currentConfig });
+      await api.saveConfig(currentConfig);
       showStatus("Settings saved successfully!", "success");
       
       // Close window after small delay so user sees success message
@@ -561,7 +606,7 @@ function setupEventListeners() {
     updateMessage.style.color = "var(--text-dim)";
     
     try {
-      const updateInfo = await invoke("check_for_updates");
+      const updateInfo = await api.checkForUpdates();
       latestVersionDisplay.textContent = updateInfo.latest_version;
       
       if (updateInfo.has_update) {
@@ -710,7 +755,7 @@ function setupEventListeners() {
     updateMessage.style.color = "var(--text-dim)";
     
     try {
-      await invoke("apply_update");
+      await api.applyUpdate();
     } catch (error) {
       appendLog(`[Error] Failed to trigger update: ${error}`, true, true);
       updateMessage.textContent = `Failed to apply update: ${error}`;

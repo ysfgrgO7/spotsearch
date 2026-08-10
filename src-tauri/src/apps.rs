@@ -35,45 +35,65 @@ struct CacheData {
 static APPS_CACHE: Mutex<Option<CacheData>> = Mutex::new(None);
 static ICON_SEARCH_DIRS: OnceLock<Vec<String>> = OnceLock::new();
 
-/// Get standard, flatpak, and user application directories.
+/// Get standard application directories (Linux .desktop / Windows Start Menu).
 fn get_application_dirs() -> Vec<PathBuf> {
     let mut paths = Vec::new();
 
-    // 1. Read directories from $XDG_DATA_DIRS environment variable
-    if let Ok(xdg_data_dirs) = std::env::var("XDG_DATA_DIRS") {
-        for dir in xdg_data_dirs.split(':') {
-            if !dir.is_empty() {
-                let p = PathBuf::from(dir).join("applications");
-                if p.exists() && !paths.contains(&p) {
-                    paths.push(p);
-                }
+    #[cfg(target_os = "windows")]
+    {
+        // Windows Start Menu directories
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            let p = PathBuf::from(appdata).join(r"Microsoft\Windows\Start Menu\Programs");
+            if p.exists() && !paths.contains(&p) {
+                paths.push(p);
+            }
+        }
+        if let Ok(programdata) = std::env::var("PROGRAMDATA") {
+            let p = PathBuf::from(programdata).join(r"Microsoft\Windows\Start Menu\Programs");
+            if p.exists() && !paths.contains(&p) {
+                paths.push(p);
             }
         }
     }
 
-    // 2. Add standard/fallback paths
-    let standard_dirs = vec![
-        "/usr/share/applications",
-        "/usr/local/share/applications",
-        "/var/lib/flatpak/exports/share/applications",
-    ];
-
-    for dir in standard_dirs {
-        let p = PathBuf::from(dir);
-        if p.exists() && !paths.contains(&p) {
-            paths.push(p);
+    #[cfg(not(target_os = "windows"))]
+    {
+        // 1. Read directories from $XDG_DATA_DIRS environment variable
+        if let Ok(xdg_data_dirs) = std::env::var("XDG_DATA_DIRS") {
+            for dir in xdg_data_dirs.split(':') {
+                if !dir.is_empty() {
+                    let p = PathBuf::from(dir).join("applications");
+                    if p.exists() && !paths.contains(&p) {
+                        paths.push(p);
+                    }
+                }
+            }
         }
-    }
 
-    // 3. Add home paths
-    if let Some(home) = dirs::home_dir() {
-        let home_paths = vec![
-            home.join(".local/share/applications"),
-            home.join(".local/share/flatpak/exports/share/applications"),
+        // 2. Add standard/fallback paths
+        let standard_dirs = vec![
+            "/usr/share/applications",
+            "/usr/local/share/applications",
+            "/var/lib/flatpak/exports/share/applications",
         ];
-        for p in home_paths {
+
+        for dir in standard_dirs {
+            let p = PathBuf::from(dir);
             if p.exists() && !paths.contains(&p) {
                 paths.push(p);
+            }
+        }
+
+        // 3. Add home paths
+        if let Some(home) = dirs::home_dir() {
+            let home_paths = vec![
+                home.join(".local/share/applications"),
+                home.join(".local/share/flatpak/exports/share/applications"),
+            ];
+            for p in home_paths {
+                if p.exists() && !paths.contains(&p) {
+                    paths.push(p);
+                }
             }
         }
     }
@@ -85,55 +105,37 @@ fn get_application_dirs() -> Vec<PathBuf> {
 fn get_icon_search_dirs() -> &'static [String] {
     ICON_SEARCH_DIRS.get_or_init(|| {
         let mut dirs = Vec::new();
-        let sizes = ["48x48", "64x64", "128x128", "256x256", "32x32", "scalable"];
+        #[cfg(not(target_os = "windows"))]
+        {
+            let sizes = ["48x48", "64x64", "128x128", "256x256", "32x32", "scalable"];
 
-        // 1. Check directories from XDG_DATA_DIRS
-        if let Ok(xdg_data_dirs) = std::env::var("XDG_DATA_DIRS") {
-            for base_dir in xdg_data_dirs.split(':') {
-                if base_dir.is_empty() {
-                    continue;
-                }
-                let base_path = PathBuf::from(base_dir);
-                for size in &sizes {
-                    let p = base_path.join(format!("icons/hicolor/{}/apps", size));
-                    if p.exists() {
-                        if let Some(s) = p.to_str() {
-                            dirs.push(s.to_string());
+            // 1. Check directories from XDG_DATA_DIRS
+            if let Ok(xdg_data_dirs) = std::env::var("XDG_DATA_DIRS") {
+                for base_dir in xdg_data_dirs.split(':') {
+                    if base_dir.is_empty() {
+                        continue;
+                    }
+                    let base_path = PathBuf::from(base_dir);
+                    for size in &sizes {
+                        let p = base_path.join(format!("icons/hicolor/{}/apps", size));
+                        if p.exists() {
+                            if let Some(s) = p.to_str() {
+                                dirs.push(s.to_string());
+                            }
                         }
                     }
                 }
             }
-        }
 
-        // 2. Add system fallbacks
-        let fallback_bases = vec![
-            "/usr/share",
-            "/usr/local/share",
-            "/var/lib/flatpak/exports/share",
-        ];
-
-        for base in fallback_bases {
-            let base_path = PathBuf::from(base);
-            for size in &sizes {
-                let p = base_path.join(format!("icons/hicolor/{}/apps", size));
-                if p.exists() {
-                    if let Some(s) = p.to_str() {
-                        let s_str = s.to_string();
-                        if !dirs.contains(&s_str) {
-                            dirs.push(s_str);
-                        }
-                    }
-                }
-            }
-        }
-
-        // 3. Add home paths
-        if let Some(home) = dirs::home_dir() {
-            let home_bases = vec![
-                home.join(".local/share"),
-                home.join(".local/share/flatpak/exports/share"),
+            // 2. Add system fallbacks
+            let fallback_bases = vec![
+                "/usr/share",
+                "/usr/local/share",
+                "/var/lib/flatpak/exports/share",
             ];
-            for base_path in home_bases {
+
+            for base in fallback_bases {
+                let base_path = PathBuf::from(base);
                 for size in &sizes {
                     let p = base_path.join(format!("icons/hicolor/{}/apps", size));
                     if p.exists() {
@@ -147,22 +149,43 @@ fn get_icon_search_dirs() -> &'static [String] {
                 }
             }
 
-            // Also check ~/.icons
-            let p = home.join(".icons");
-            if p.exists() {
-                if let Some(s) = p.to_str() {
-                    let s_str = s.to_string();
-                    if !dirs.contains(&s_str) {
-                        dirs.push(s_str);
+            // 3. Add home paths
+            if let Some(home) = dirs::home_dir() {
+                let home_bases = vec![
+                    home.join(".local/share"),
+                    home.join(".local/share/flatpak/exports/share"),
+                ];
+                for base_path in home_bases {
+                    for size in &sizes {
+                        let p = base_path.join(format!("icons/hicolor/{}/apps", size));
+                        if p.exists() {
+                            if let Some(s) = p.to_str() {
+                                let s_str = s.to_string();
+                                if !dirs.contains(&s_str) {
+                                    dirs.push(s_str);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Also check ~/.icons
+                let p = home.join(".icons");
+                if p.exists() {
+                    if let Some(s) = p.to_str() {
+                        let s_str = s.to_string();
+                        if !dirs.contains(&s_str) {
+                            dirs.push(s_str);
+                        }
                     }
                 }
             }
-        }
 
-        // Also include /usr/share/pixmaps
-        let pixmaps = "/usr/share/pixmaps".to_string();
-        if Path::new(&pixmaps).exists() && !dirs.contains(&pixmaps) {
-            dirs.push(pixmaps);
+            // Also include /usr/share/pixmaps
+            let pixmaps = "/usr/share/pixmaps".to_string();
+            if Path::new(&pixmaps).exists() && !dirs.contains(&pixmaps) {
+                dirs.push(pixmaps);
+            }
         }
 
         dirs
@@ -203,20 +226,7 @@ pub fn get_apps() -> Vec<AppResult> {
             let mtime = fs::metadata(dir).and_then(|m| m.modified()).ok();
             dir_modified_times.insert(dir.clone(), mtime);
 
-            if let Ok(entries) = fs::read_dir(dir) {
-                let mut sorted_entries: Vec<_> = entries.flatten().collect();
-                sorted_entries.sort_by_key(|e| e.path());
-                
-                for entry in sorted_entries {
-                    if entry.path().extension().and_then(|s| s.to_str()) == Some("desktop") {
-                        if let Some(app) = parse_desktop_file(&entry.path()) {
-                            if seen_names.insert(app.name.clone()) {
-                                apps.push(app);
-                            }
-                        }
-                    }
-                }
-            }
+            scan_app_dir(dir, &mut apps, &mut seen_names);
         }
 
         *cache_lock = Some(CacheData {
@@ -230,6 +240,70 @@ pub fn get_apps() -> Vec<AppResult> {
     }
 }
 
+fn scan_app_dir(
+    dir: &Path,
+    apps: &mut Vec<AppResult>,
+    seen_names: &mut std::collections::HashSet<String>,
+) {
+    let walker = walkdir::WalkDir::new(dir).max_depth(3).into_iter();
+    for entry in walker.filter_map(|e| e.ok()) {
+        let path = entry.path();
+        if path.is_file() {
+            let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
+            #[cfg(target_os = "windows")]
+            {
+                if ext.eq_ignore_ascii_case("lnk") || ext.eq_ignore_ascii_case("url") || ext.eq_ignore_ascii_case("exe") {
+                    if let Some(app) = parse_windows_shortcut(path) {
+                        if seen_names.insert(app.name.clone()) {
+                            apps.push(app);
+                        }
+                    }
+                }
+            }
+
+            #[cfg(not(target_os = "windows"))]
+            {
+                if ext == "desktop" {
+                    if let Some(app) = parse_desktop_file(path) {
+                        if seen_names.insert(app.name.clone()) {
+                            apps.push(app);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn parse_windows_shortcut(path: &Path) -> Option<AppResult> {
+    let stem = path.file_stem()?.to_string_lossy().to_string();
+    if stem.to_lowercase().contains("uninstall") {
+        return None;
+    }
+    let exec = path.to_string_lossy().to_string();
+    let name_lower = stem.to_lowercase();
+    let exec_lower = exec.to_lowercase();
+    let desktop_file_lower = exec_lower.clone();
+
+    Some(AppResult {
+        name: stem,
+        exec,
+        icon_data: None,
+        desktop_file: path.to_string_lossy().to_string(),
+        categories: Some("Application".to_string()),
+        keywords: None,
+        generic_name: None,
+        terminal: false,
+        name_lower,
+        exec_lower,
+        desktop_file_lower,
+        keywords_lower: String::new(),
+        generic_name_lower: String::new(),
+    })
+}
+
+#[cfg(not(target_os = "windows"))]
 fn parse_desktop_file(path: &Path) -> Option<AppResult> {
     let content = fs::read_to_string(path).ok()?;
     let mut name = String::new();
@@ -339,6 +413,7 @@ fn parse_desktop_file(path: &Path) -> Option<AppResult> {
 }
 
 /// Resolve an icon name (e.g. "firefox") to an absolute file path.
+#[cfg(not(target_os = "windows"))]
 fn resolve_icon_path(icon_name: &str) -> Option<String> {
     // Already an absolute path
     if icon_name.starts_with('/') {
@@ -372,6 +447,7 @@ fn resolve_icon_path(icon_name: &str) -> Option<String> {
 }
 
 /// Read an icon file and convert it to a data URI (base64 for binary, utf8 for SVG).
+#[cfg(not(target_os = "windows"))]
 fn resolve_icon_to_data_uri(icon_name: &str) -> Option<String> {
     let path = resolve_icon_path(icon_name)?;
     let data = fs::read(&path).ok()?;
@@ -393,6 +469,7 @@ fn resolve_icon_to_data_uri(icon_name: &str) -> Option<String> {
 
 mod dirs {
     pub fn home_dir() -> Option<std::path::PathBuf> {
-        std::env::var("HOME").ok().map(std::path::PathBuf::from)
+        directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf())
     }
 }
+
