@@ -285,6 +285,7 @@ fn parse_windows_shortcut(path: &Path) -> Option<AppResult> {
         return None;
     }
     let exec = path.to_string_lossy().to_string();
+    let icon_data = crate::windows_icons::extract_icon_as_data_uri(path);
     let name_lower = stem.to_lowercase();
     let exec_lower = exec.to_lowercase();
     let desktop_file_lower = exec_lower.clone();
@@ -292,7 +293,7 @@ fn parse_windows_shortcut(path: &Path) -> Option<AppResult> {
     Some(AppResult {
         name: stem,
         exec,
-        icon_data: None,
+        icon_data,
         desktop_file: path.to_string_lossy().to_string(),
         categories: Some("Application".to_string()),
         keywords: None,

@@ -6,6 +6,7 @@ mod apps;
 mod commands;
 mod config;
 mod indexer;
+mod windows_icons;
 
 use config::AppConfig;
 pub use commands::search::SearchResult;
@@ -172,12 +173,19 @@ pub fn run() {
 
             app.manage(indexer_instance);
 
-            // Configure main window (transparent, frameless, centering, layer shell on Linux)
+            // Configure main window (transparent, frameless, centering, layer shell on Linux, Mica/Acrylic on Windows)
             if let Some(window) = app.get_webview_window("main") {
                 #[cfg(target_os = "linux")]
                 {
                     if is_wayland() {
                         setup_wayland_grab(&window);
+                    }
+                }
+                #[cfg(target_os = "windows")]
+                {
+                    // Apply Windows 11 native Mica effect (build 22000+), falling back to Acrylic blur
+                    if window_vibrancy::apply_mica(&window, None).is_err() {
+                        let _ = window_vibrancy::apply_acrylic(&window, Some((20, 22, 30, 180)));
                     }
                 }
                 let _ = window.center();

@@ -107,6 +107,13 @@ pub fn open_settings(app: AppHandle) {
         .decorations(true)
         .center()
         .build();
+
+        #[cfg(target_os = "windows")]
+        if let Ok(ref win) = _settings_window {
+            if window_vibrancy::apply_mica(win, None).is_err() {
+                let _ = window_vibrancy::apply_acrylic(win, Some((20, 22, 30, 180)));
+            }
+        }
     }
 }
 

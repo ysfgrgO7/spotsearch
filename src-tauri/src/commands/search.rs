@@ -545,6 +545,19 @@ pub fn search(
     }
 
     final_results.truncate(total_limit);
+
+    #[cfg(target_os = "windows")]
+    for result in &mut final_results {
+        if result.icon_data.is_none() {
+            if let Some(ref path_str) = result.path {
+                let lower = path_str.to_lowercase();
+                if lower.ends_with(".exe") || lower.ends_with(".lnk") || lower.ends_with(".url") || lower.ends_with(".ico") {
+                    result.icon_data = crate::windows_icons::extract_icon_as_data_uri(std::path::Path::new(path_str));
+                }
+            }
+        }
+    }
+
     final_results
 
 }
