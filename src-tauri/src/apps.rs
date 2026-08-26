@@ -236,7 +236,10 @@ pub fn get_apps() -> Vec<AppResult> {
 
         apps
     } else {
-        cache_lock.as_ref().unwrap().apps.clone()
+        cache_lock
+            .as_ref()
+            .map(|data| data.apps.clone())
+            .unwrap_or_default()
     }
 }
 

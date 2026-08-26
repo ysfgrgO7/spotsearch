@@ -1,0 +1,216 @@
+// =============================================================================
+// SpotSearch Configuration Example (config.rs)
+// =============================================================================
+// This file serves as the full reference & compile-time source of authority for
+// all SpotSearch configuration parameters.
+
+use directories::BaseDirs;
+use serde::{Deserialize, Serialize};
+use std::fs;
+
+/// Complete Theme & UI Appearance Configuration
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ThemeColors {
+    /// Window background color (Hex or CSS color string)
+    pub bg_color: String,
+    /// Main text color
+    pub text_color: String,
+    /// Muted / secondary text color
+    pub text_dim: String,
+    /// Accent selection background color (RGBA)
+    pub accent_bg: String,
+    /// Accent theme color / bar highlight
+    pub accent_bar: String,
+    /// Window background glow effect color (RGBA)
+    pub glow_color: String,
+    /// Corner border radius of launcher window (in pixels)
+    pub border_radius: u32,
+    /// Backdrop blur intensity (0 = disabled, max = 50)
+    pub backdrop_blur: u32,
+}
+
+impl Default for ThemeColors {
+    fn default() -> Self {
+        Self {
+            bg_color: "#2b2b2b".to_string(),
+            text_color: "#f4f4f5".to_string(),
+            text_dim: "#a1a1aa".to_string(),
+            accent_bg: "rgba(139, 92, 246, 0.15)".to_string(),
+            accent_bar: "#8560f6".to_string(),
+            glow_color: "rgba(139, 92, 246, 0.12)".to_string(),
+            border_radius: 28,
+            backdrop_blur: 0,
+        }
+    }
+}
+
+fn default_hide_on_blur() -> bool {
+    true
+}
+
+fn default_enable_shortcut() -> bool {
+    false
+}
+
+fn default_shortcut() -> String {
+    "Alt+Shift+Space".to_string()
+}
+
+fn default_web_browser() -> String {
+    "default".to_string()
+}
+
+fn default_web_search_template() -> String {
+    "https://www.google.com/search?q={query}".to_string()
+}
+
+fn default_terminal() -> String {
+    "default".to_string()
+}
+
+fn default_terminal_apps() -> Vec<String> {
+    vec![
+        "vim".to_string(),
+        "neovim".to_string(),
+        "nvim".to_string(),
+        "btop".to_string(),
+        "htop".to_string(),
+        "nano".to_string(),
+        "less".to_string(),
+        "ranger".to_string(),
+    ]
+}
+
+fn default_enable_ai_indexing() -> bool {
+    true
+}
+
+/// Full Application Configuration Struct
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct AppConfig {
+    /// Visual UI theme settings
+    pub theme: ThemeColors,
+
+    /// List of root directory paths to recursively index
+    pub search_paths: Vec<String>,
+
+    /// Folder names to completely skip during filesystem indexing
+    pub excluded_dirs: Vec<String>,
+
+    /// File extensions to ignore during filesystem indexing
+    pub excluded_extensions: Vec<String>,
+
+    /// Maximum directory recursion depth during scan
+    pub max_depth: usize,
+
+    /// Automatically hide SpotSearch window when it loses focus
+    #[serde(default = "default_hide_on_blur")]
+    pub hide_on_blur: bool,
+
+    /// Enable global OS keyboard shortcut
+    #[serde(default = "default_enable_shortcut")]
+    pub enable_shortcut: bool,
+
+    /// Keyboard hotkey combination to toggle SpotSearch
+    #[serde(default = "default_shortcut")]
+    pub shortcut: String,
+
+    /// Web browser command (`default`, `firefox`, `google-chrome`, etc.)
+    #[serde(default = "default_web_browser")]
+    pub web_browser: String,
+
+    /// Web search engine URL template (`{query}` placeholder)
+    #[serde(default = "default_web_search_template")]
+    pub web_search_template: String,
+
+    /// Preferred terminal emulator binary (`default`, `alacritty`, `kitty`, etc.)
+    #[serde(default = "default_terminal")]
+    pub terminal: String,
+
+    /// Binaries that should be executed within terminal emulator
+    #[serde(default = "default_terminal_apps")]
+    pub terminal_apps: Vec<String>,
+
+    /// Enable local WebAssembly vector embeddings & AI semantic search
+    #[serde(default = "default_enable_ai_indexing")]
+    pub enable_ai_indexing: bool,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        let base_dirs = BaseDirs::new().expect("Failed to get base dirs");
+        let home_dir = base_dirs.home_dir().to_string_lossy().to_string();
+
+        Self {
+            theme: ThemeColors::default(),
+            search_paths: vec![home_dir],
+            excluded_dirs: vec![
+                "node_modules",
+                ".git",
+                ".cache",
+                ".cargo",
+                ".npm",
+                ".rustup",
+                "target",
+                "Trash",
+                ".local",
+                ".config",
+                ".mozilla",
+                ".thunderbird",
+                "__pycache__",
+                ".pycache",
+                ".venv",
+                "venv",
+                "env",
+                ".env",
+                ".tox",
+                ".mypy_cache",
+                ".pytest_cache",
+                ".ruff_cache",
+                "dist",
+                "build",
+                ".next",
+                ".nuxt",
+                ".svelte-kit",
+                ".gradle",
+                ".m2",
+                ".ivy2",
+                "vendor",
+                "bower_components",
+                ".steam",
+                ".wine",
+                "snap",
+                ".thumbnails",
+                ".Trash-1000",
+            ]
+            .into_iter()
+            .map(String::from)
+            .collect(),
+            excluded_extensions: vec![
+                "o", "so", "a", "dylib", "pyc", "pyo", "class", "jar", "lock", "log", "tmp", "swp",
+                "swo", "min.js", "min.css", "map", "whl", "egg-info",
+            ]
+            .into_iter()
+            .map(String::from)
+            .collect(),
+            max_depth: 7,
+            hide_on_blur: true,
+            enable_shortcut: false,
+            shortcut: "Alt+Shift+Space".to_string(),
+            web_browser: "default".to_string(),
+            web_search_template: "https://www.google.com/search?q={query}".to_string(),
+            terminal: "default".to_string(),
+            terminal_apps: vec![
+                "vim".to_string(),
+                "neovim".to_string(),
+                "nvim".to_string(),
+                "btop".to_string(),
+                "htop".to_string(),
+                "nano".to_string(),
+                "less".to_string(),
+                "ranger".to_string(),
+            ],
+            enable_ai_indexing: true,
+        }
+    }
+}

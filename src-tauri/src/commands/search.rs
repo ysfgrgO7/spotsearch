@@ -23,6 +23,29 @@ pub struct SearchResult {
     pub is_settings: Option<bool>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CategoryRelevance {
+    Lowest = 0,
+    Low = 30,
+    Moderate = 50,
+    High = 70,
+    Highest = 100,
+}
+
+pub fn get_match_id(result: &SearchResult) -> String {
+    if result.is_settings.unwrap_or(false) {
+        "settings:spotsearch".to_string()
+    } else if result.is_websearch.unwrap_or(false) {
+        format!("web:{}", result.url.as_deref().unwrap_or(&result.name))
+    } else if result.is_app {
+        format!("app:{}", result.exec.as_deref().unwrap_or(&result.name))
+    } else if let Some(path) = &result.path {
+        format!("file:{}", path)
+    } else {
+        format!("other:{}", result.name)
+    }
+}
+
 fn is_acronym_match(query: &str, name: &str) -> bool {
     let name_lower = name.to_lowercase();
     let query_lower = query.to_lowercase();
@@ -38,6 +61,24 @@ fn is_acronym_match(query: &str, name: &str) -> bool {
     }
 
     initials.starts_with(&query_lower) || query_lower.starts_with(&initials)
+}
+
+/// Checks if query contains any 3 consecutive character slice (3-gram) that matches inside text.
+fn has_consecutive_3gram_match(query: &str, text: &str) -> bool {
+    let query_chars: Vec<char> = query.to_lowercase().chars().collect();
+    let text_lower = text.to_lowercase();
+
+    if query_chars.len() < 3 {
+        return text_lower.contains(&query.to_lowercase());
+    }
+
+    for window in query_chars.windows(3) {
+        let trigram: String = window.iter().collect();
+        if text_lower.contains(&trigram) {
+            return true;
+        }
+    }
+    false
 }
 
 fn percent_encode(input: &str) -> String {
@@ -80,28 +121,7 @@ fn open_url(url: &str, browser: &str) -> Result<(), std::io::Error> {
     Ok(())
 }
 
-fn which_cmd(cmd: &str) -> bool {
-    #[cfg(target_os = "windows")]
-    {
-        Command::new("where")
-            .arg(cmd)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        Command::new("which")
-            .arg(cmd)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-    }
-}
+use crate::commands::which_cmd;
 
 fn detect_terminal_emulator() -> Option<String> {
     #[cfg(target_os = "windows")]
@@ -239,8 +259,21 @@ pub fn search(
         return Vec::new();
     }
 
+    let launch_counts = indexer.get_launch_counts();
+    let get_launch_boost = |id: &str| -> i32 {
+        launch_counts.get(id).map(|&cnt| std::cmp::min(cnt * 1500, 15000)).unwrap_or(0)
+    };
+
+    // Category groups inspired by KRunner:
+    // 0: Applications
+    // 1: Files
+    // 2: AI / Special Commands
+    // 3: Settings
+    // 4: Web Search
+    let mut categorized_matches: std::collections::HashMap<usize, Vec<(SearchResult, i32, CategoryRelevance)>> =
+        std::collections::HashMap::new();
+
     // --- App results ---
-    let mut app_results = Vec::new();
     let apps_list = apps::get_apps();
     for app in apps_list {
         let app_name = &app.name_lower;
@@ -249,6 +282,9 @@ pub fn search(
         let app_keywords = &app.keywords_lower;
         let app_generic = &app.generic_name_lower;
 
+        // KRunner-style camelCase tokenization of app name for word-boundary matching
+        let camel_tokens = indexer::tokenize_name_krunner(&app.name);
+
         let matches = terms.iter().all(|term| {
             app_name.contains(term)
                 || app_exec.contains(term)
@@ -256,10 +292,73 @@ pub fn search(
                 || app_keywords.contains(term)
                 || app_generic.contains(term)
                 || is_acronym_match(term, &app.name)
+                || has_consecutive_3gram_match(term, app_name)
+                || has_consecutive_3gram_match(term, app_exec)
+                || camel_tokens.contains(term)
         });
 
         if matches {
-            app_results.push(SearchResult {
+            let full_query = lower_query.trim();
+
+            // KRunner-style term boundary analysis (non-alphanumeric separators)
+            let words: Vec<&str> = app_name
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .collect();
+            let exact_word_match = words.iter().any(|w| *w == full_query);
+            let word_prefix_match = words.iter().any(|w| w.starts_with(full_query));
+            let trigram_match = has_consecutive_3gram_match(full_query, app_name);
+
+            // Also check camelCase-tokenized word boundaries (KRunner applications runner pattern)
+            let camel_words: Vec<&str> = camel_tokens.split_whitespace().collect();
+            let camel_word_match = camel_words.iter().any(|w| *w == full_query);
+            let camel_prefix_match = camel_words.iter().any(|w| w.starts_with(full_query));
+
+            let mut match_score: i32 = 15000;
+            let cat_relevance: CategoryRelevance;
+
+            if app_name == full_query {
+                cat_relevance = CategoryRelevance::Highest;
+                match_score += 30000;
+            } else if app_name.starts_with(full_query) {
+                cat_relevance = CategoryRelevance::High;
+                match_score += 25000;
+            } else if exact_word_match {
+                cat_relevance = CategoryRelevance::High;
+                match_score += 22000;
+            } else if word_prefix_match {
+                cat_relevance = CategoryRelevance::High;
+                match_score += 18000;
+            } else if camel_word_match {
+                cat_relevance = CategoryRelevance::High;
+                match_score += 17000;
+            } else if camel_prefix_match {
+                cat_relevance = CategoryRelevance::High;
+                match_score += 16000;
+            } else if is_acronym_match(full_query, &app.name) {
+                cat_relevance = CategoryRelevance::High;
+                match_score += 15000;
+            } else if app_name.contains(full_query) {
+                cat_relevance = CategoryRelevance::Moderate;
+                match_score += 12000;
+            } else if trigram_match {
+                cat_relevance = CategoryRelevance::Moderate;
+                match_score += 10000;
+            } else if app_exec.starts_with(full_query) || app_file.starts_with(full_query) {
+                cat_relevance = CategoryRelevance::High;
+                match_score += 8000;
+            } else if app_keywords.contains(full_query) || app_generic.contains(full_query) {
+                cat_relevance = CategoryRelevance::Moderate;
+                match_score += 6000;
+            } else {
+                cat_relevance = CategoryRelevance::Moderate;
+                match_score += 3000;
+            }
+
+            let coverage_ratio = (full_query.len() as f32) / (app.name.len() as f32);
+            match_score += (coverage_ratio * 2000.0) as i32;
+
+            let sr = SearchResult {
                 name: app.name,
                 path: None,
                 icon_data: app.icon_data,
@@ -270,49 +369,43 @@ pub fn search(
                 url: None,
                 is_terminal: Some(app.terminal),
                 is_settings: Some(false),
-            });
+            };
+
+            let match_id = get_match_id(&sr);
+            let launch_boost = get_launch_boost(&match_id);
+            let total_score = (cat_relevance as i32 * 1_000_000) + match_score + launch_boost;
+
+            categorized_matches.entry(0).or_default().push((sr, total_score, cat_relevance));
         }
+
     }
-    app_results.sort_by_key(|r| r.name.len());
-    app_results.truncate(5);
 
     // --- File results ---
-    let mut file_results = indexer.search(query);
-    for fr in &mut file_results {
+    let scored_files = indexer.search_with_scores(query);
+    for (mut fr, raw_score) in scored_files {
         fr.subtitle = fr.path.clone();
         fr.is_websearch = Some(false);
         fr.is_terminal = Some(false);
         fr.is_settings = Some(false);
-    }
-    file_results.truncate(30);
 
-    let mut results = app_results;
-    results.append(&mut file_results);
+        let name_lower = fr.name.to_lowercase();
+        let full_query = lower_query.trim();
 
-    // --- Web Search result ---
-    let trimmed = query.trim();
-    if !trimmed.is_empty() {
-        let encoded = percent_encode(trimmed);
-        let web_url = config.web_search_template.replace("{query}", &encoded);
-        
-        let browser_display = if config.web_browser == "default" || config.web_browser.trim().is_empty() {
-            "default browser".to_string()
+        let cat_relevance = if name_lower == full_query {
+            CategoryRelevance::High
+        } else if name_lower.starts_with(full_query) {
+            CategoryRelevance::Moderate
+        } else if name_lower.contains(full_query) {
+            CategoryRelevance::Low
         } else {
-            config.web_browser.clone()
+            CategoryRelevance::Low
         };
 
-        results.push(SearchResult {
-            name: format!("Search the web for '{}'", trimmed),
-            path: None,
-            icon_data: None,
-            is_app: false,
-            exec: None,
-            subtitle: Some(format!("Opens in {}", browser_display)),
-            is_websearch: Some(true),
-            url: Some(web_url),
-            is_terminal: Some(false),
-            is_settings: Some(false),
-        });
+        let match_id = get_match_id(&fr);
+        let launch_boost = get_launch_boost(&match_id);
+        let total_score = (cat_relevance as i32 * 1_000_000) + raw_score + launch_boost;
+
+        categorized_matches.entry(1).or_default().push((fr, total_score, cat_relevance));
     }
 
     // --- AI Query Handling ---
@@ -320,7 +413,7 @@ pub fn search(
         let ai_query = query[1..].trim();
         if !ai_query.is_empty() {
             let escaped_query = ai_query.replace("'", "'\\''");
-            results.insert(0, SearchResult {
+            let sr = SearchResult {
                 name: format!("Ask AI: {}", ai_query),
                 path: None,
                 icon_data: None,
@@ -331,11 +424,17 @@ pub fn search(
                 url: None,
                 is_terminal: Some(true),
                 is_settings: Some(false),
-            });
+            };
+            let match_id = get_match_id(&sr);
+            let launch_boost = get_launch_boost(&match_id);
+            let cat_relevance = CategoryRelevance::Highest;
+            let total_score = (cat_relevance as i32 * 1_000_000) + 100_000 + launch_boost;
+            categorized_matches.entry(2).or_default().push((sr, total_score, cat_relevance));
         }
     }
 
     // --- Settings shortcut result ---
+    let trimmed = query.trim();
     if !trimmed.is_empty() {
         let trimmed_lower = trimmed.to_lowercase();
         if "settings".contains(&trimmed_lower)
@@ -345,7 +444,7 @@ pub fn search(
             || "setup".contains(&trimmed_lower)
             || "config".contains(&trimmed_lower)
         {
-            results.push(SearchResult {
+            let sr = SearchResult {
                 name: "SpotSearch Settings".to_string(),
                 path: None,
                 icon_data: None,
@@ -356,11 +455,98 @@ pub fn search(
                 url: None,
                 is_terminal: Some(false),
                 is_settings: Some(true),
-            });
+            };
+            let match_id = get_match_id(&sr);
+            let launch_boost = get_launch_boost(&match_id);
+            let cat_relevance = CategoryRelevance::Moderate;
+            let total_score = (cat_relevance as i32 * 1_000_000) + 20_000 + launch_boost;
+            categorized_matches.entry(3).or_default().push((sr, total_score, cat_relevance));
         }
     }
 
-    results
+    // --- Web Search result ---
+    if !trimmed.is_empty() {
+        let encoded = percent_encode(trimmed);
+        let web_url = config.web_search_template.replace("{query}", &encoded);
+        let browser_display = if config.web_browser == "default" || config.web_browser.trim().is_empty() {
+            "default browser".to_string()
+        } else {
+            config.web_browser.clone()
+        };
+
+        let sr = SearchResult {
+            name: format!("Search the web for '{}'", trimmed),
+            path: None,
+            icon_data: None,
+            is_app: false,
+            exec: None,
+            subtitle: Some(format!("Opens in {}", browser_display)),
+            is_websearch: Some(true),
+            url: Some(web_url),
+            is_terminal: Some(false),
+            is_settings: Some(false),
+        };
+        let match_id = get_match_id(&sr);
+        let launch_boost = get_launch_boost(&match_id);
+        let cat_relevance = CategoryRelevance::Lowest;
+        let total_score = (cat_relevance as i32 * 1_000_000) + 1_000 + launch_boost;
+        categorized_matches.entry(4).or_default().push((sr, total_score, cat_relevance));
+    }
+
+    // --- KRunner Fair Category Distribution Algorithm ---
+    // Ported from CategoryDistributionProxyModel::filterAcceptsRow in resultsmodel.cpp.
+    // Each category may occupy a maximum of 1/(i+2) of the total limit,
+    // with at least 1 match shown per category. Items allocated to earlier
+    // categories reduce the available space for later ones.
+    // Sort items within each category descending by total_score
+    for items in categorized_matches.values_mut() {
+        items.sort_by(|a, b| b.1.cmp(&a.1));
+    }
+
+    // Order active categories by highest CategoryRelevance (then by key for stability)
+    let mut category_keys: Vec<usize> = categorized_matches.keys().cloned().collect();
+    category_keys.sort_by(|&cat_a, &cat_b| {
+        let max_a = categorized_matches[&cat_a].first().map(|x| x.2).unwrap_or(CategoryRelevance::Lowest);
+        let max_b = categorized_matches[&cat_b].first().map(|x| x.2).unwrap_or(CategoryRelevance::Lowest);
+        max_b.cmp(&max_a).then_with(|| cat_a.cmp(&cat_b))
+    });
+
+    let total_limit: usize = 36;
+    let num_categories = category_keys.len();
+    let mut final_results = Vec::new();
+
+    if num_categories > 0 {
+        // KRunner CategoryDistributionProxyModel: track items_before for proper budget accounting
+        let mut items_before: usize = 0;
+
+        for (i, &cat_key) in category_keys.iter().enumerate() {
+            if let Some(items) = categorized_matches.get(&cat_key) {
+                let max_cat_items = if num_categories > 1 {
+                    // KRunner formula: available_space = limit - items_before - ceil(limit / category_count)
+                    let reserved_for_remaining = ((total_limit as f64) / (num_categories as f64)).ceil() as usize;
+                    let available_space = total_limit.saturating_sub(items_before).saturating_sub(reserved_for_remaining);
+
+                    // The further down the category, the less space: ceil(limit / (i + 2))
+                    let position_cap = ((total_limit as f64) / ((i + 2) as f64)).ceil() as usize;
+
+                    // At least 1 item per category
+                    std::cmp::max(1, std::cmp::min(available_space, position_cap))
+                } else {
+                    total_limit
+                };
+
+                let take_count = std::cmp::min(items.len(), max_cat_items);
+                for item in items.iter().take(take_count) {
+                    final_results.push(item.0.clone());
+                }
+                items_before += take_count;
+            }
+        }
+    }
+
+    final_results.truncate(total_limit);
+    final_results
+
 }
 
 #[command]
@@ -368,7 +554,11 @@ pub fn open_result(
     app: AppHandle,
     result: SearchResult,
     config_state: State<'_, Mutex<AppConfig>>,
+    indexer: State<'_, indexer::Indexer>,
 ) {
+    let match_id = get_match_id(&result);
+    indexer.record_launch(&match_id);
+
     let config = config_state.lock().unwrap().clone();
     if result.is_settings.unwrap_or(false) {
         crate::commands::settings::open_settings(app.clone());
@@ -425,8 +615,8 @@ pub fn ask_ai(app: AppHandle, query: String) {
         let meta_prompt = "You are a fast, small, and accurate assistant. Please provide concise and direct answers without extra fluff. ";
         let full_query = format!("{}{}", meta_prompt, query);
         let mut child = match Command::new("agy")
-            .arg("--model")
-            .arg("Gemini 3.5 Flash (Low)")
+            
+            
             .arg("--print")
             .arg(&full_query)
             .stdout(Stdio::piped())
@@ -462,3 +652,76 @@ pub fn check_agy_status() -> bool {
         Err(_) => false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_category_relevance_ordering() {
+        assert!(CategoryRelevance::Highest > CategoryRelevance::High);
+        assert!(CategoryRelevance::High > CategoryRelevance::Moderate);
+        assert!(CategoryRelevance::Moderate > CategoryRelevance::Low);
+        assert!(CategoryRelevance::Low > CategoryRelevance::Lowest);
+    }
+
+    #[test]
+    fn test_match_id_generation() {
+        let app_result = SearchResult {
+            name: "Firefox Web Browser".to_string(),
+            path: None,
+            icon_data: None,
+            is_app: true,
+            exec: Some("firefox %u".to_string()),
+            subtitle: None,
+            is_websearch: Some(false),
+            url: None,
+            is_terminal: Some(false),
+            is_settings: Some(false),
+        };
+        assert_eq!(get_match_id(&app_result), "app:firefox %u");
+
+        let settings_result = SearchResult {
+            name: "Settings".to_string(),
+            path: None,
+            icon_data: None,
+            is_app: false,
+            exec: None,
+            subtitle: None,
+            is_websearch: Some(false),
+            url: None,
+            is_terminal: Some(false),
+            is_settings: Some(true),
+        };
+        assert_eq!(get_match_id(&settings_result), "settings:spotsearch");
+
+        let file_result = SearchResult {
+            name: "document.pdf".to_string(),
+            path: Some("/home/user/document.pdf".to_string()),
+            icon_data: None,
+            is_app: false,
+            exec: None,
+            subtitle: None,
+            is_websearch: Some(false),
+            url: None,
+            is_terminal: Some(false),
+            is_settings: Some(false),
+        };
+        assert_eq!(get_match_id(&file_result), "file:/home/user/document.pdf");
+    }
+
+    #[test]
+    fn test_acronym_match() {
+        assert!(is_acronym_match("vsc", "Visual Studio Code"));
+        assert!(is_acronym_match("gc", "Google Chrome"));
+        assert!(!is_acronym_match("xyz", "Google Chrome"));
+    }
+
+    #[test]
+    fn test_trigram_match() {
+        assert!(has_consecutive_3gram_match("chr", "Google Chrome"));
+        assert!(has_consecutive_3gram_match("fire", "Firefox"));
+        assert!(!has_consecutive_3gram_match("zzz", "Firefox"));
+    }
+}
+

@@ -62,6 +62,36 @@ pub fn save_config(
 pub fn open_settings(app: AppHandle) {
     crate::hide_main_window(&app);
 
+    // 1. Try launching native Qt Settings app
+    if let Ok(mut child) = std::process::Command::new("spotsearch-settings-qt").spawn() {
+        let _ = child.wait();
+        return;
+    }
+
+    if let Ok(mut child) = std::process::Command::new("python3")
+        .arg("/usr/local/bin/spotsearch-settings-qt.py")
+        .spawn()
+    {
+        let _ = child.wait();
+        return;
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(mut child) = std::process::Command::new("spotsearch-settings-gtk").spawn() {
+            let _ = child.wait();
+            return;
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(mut child) = std::process::Command::new("spotsearch-settings-win.exe").spawn() {
+            let _ = child.wait();
+            return;
+        }
+    }
+
     if let Some(settings_window) = app.get_webview_window("settings") {
         let _ = settings_window.show();
         let _ = settings_window.set_focus();
@@ -105,28 +135,7 @@ pub fn register_shortcut(app: AppHandle, config_state: State<'_, Mutex<AppConfig
     }
 }
 
-fn which_cmd(cmd: &str) -> bool {
-    #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("where")
-            .arg(cmd)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        std::process::Command::new("which")
-            .arg(cmd)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-    }
-}
+use crate::commands::which_cmd;
 
 #[command]
 pub fn get_installed_terminals() -> Vec<String> {

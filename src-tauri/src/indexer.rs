@@ -12,12 +12,71 @@ pub struct Indexer {
     read_conn: Arc<Mutex<Connection>>,
 }
 
+/// Split a filename into word-boundary tokens like KRunner does.
+/// Handles camelCase, PascalCase, snake_case, kebab-case, dot.separated, and numeric boundaries.
+/// Example: "MyDocumentV2-final.txt" -> "my document v 2 final txt"
+pub fn tokenize_name_krunner(name: &str) -> String {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+
+    let chars: Vec<char> = name.chars().collect();
+    let len = chars.len();
+
+    for i in 0..len {
+        let c = chars[i];
+
+        // Separators: split on non-alphanumeric
+        if !c.is_alphanumeric() {
+            if !current.is_empty() {
+                tokens.push(current.clone());
+                current.clear();
+            }
+            continue;
+        }
+
+        // CamelCase boundary: lowercase followed by uppercase
+        if !current.is_empty() {
+            let prev = chars[i - 1];
+            if prev.is_lowercase() && c.is_uppercase() {
+                tokens.push(current.clone());
+                current.clear();
+            }
+            // Numeric boundary: letter->digit or digit->letter
+            else if (prev.is_alphabetic() && c.is_ascii_digit())
+                || (prev.is_ascii_digit() && c.is_alphabetic())
+            {
+                tokens.push(current.clone());
+                current.clear();
+            }
+            // Uppercase run followed by uppercase+lowercase (e.g. "HTMLParser" -> "HTML" + "Parser")
+            else if prev.is_uppercase() && c.is_uppercase() && i + 1 < len && chars[i + 1].is_lowercase() {
+                tokens.push(current.clone());
+                current.clear();
+            }
+        }
+
+        current.push(c.to_ascii_lowercase());
+    }
+
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+
+    tokens.join(" ")
+}
+
 impl Indexer {
     pub fn new() -> Result<Self> {
-        let base_dirs = BaseDirs::new().expect("Could not get base dirs");
-        let config_dir = base_dirs.config_dir().join("launcher");
+        let config_dir = if let Some(base_dirs) = BaseDirs::new() {
+            base_dirs.config_dir().join("launcher")
+        } else if let Ok(home) = std::env::var("HOME") {
+            PathBuf::from(home).join(".config").join("launcher")
+        } else {
+            std::env::temp_dir().join("spotsearch")
+        };
+
         if !config_dir.exists() {
-            fs::create_dir_all(&config_dir).unwrap();
+            let _ = fs::create_dir_all(&config_dir);
         }
 
         let db_path = config_dir.join("index.db");
@@ -26,17 +85,32 @@ impl Indexer {
         // Enable WAL mode so reads and writes can happen concurrently
         conn.pragma_update(None, "journal_mode", "WAL")?;
 
-        // Recreate the FTS5 table with 'path' as an indexed column.
-        // We drop it and recreate it to ensure the schema matches exactly.
+        // Recreate the FTS5 table with KRunner-style tokenization.
+        // We use unicode61 tokenizer with separators configured for path delimiters
+        // and common programming characters, plus a name_tokens column that stores
+        // pre-split camelCase/kebab-case tokens for word-boundary matching.
+        // We drop and recreate to ensure the schema matches exactly.
         if let Err(e) = conn.execute("DROP TABLE IF EXISTS files", []) {
             eprintln!("[SpotSearch] Warning: failed to drop table files: {}", e);
         }
         conn.execute(
             "CREATE VIRTUAL TABLE IF NOT EXISTS files USING fts5(
                 name,
+                name_tokens,
                 path,
                 extension UNINDEXED,
-                modified UNINDEXED
+                modified UNINDEXED,
+                prefix='2,3,4'
+            );",
+            [],
+        )?;
+
+        // Launch tracking table for KRunner-style usage statistics and relevance boosting
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS launches (
+                id TEXT PRIMARY KEY,
+                count INTEGER NOT NULL DEFAULT 0,
+                last_launched INTEGER NOT NULL DEFAULT 0
             );",
             [],
         )?;
@@ -45,6 +119,48 @@ impl Indexer {
             db_path: db_path.clone(),
             read_conn: Arc::new(Mutex::new(conn)),
         })
+    }
+
+    /// Record a match launch (execution/opening) in persistent SQLite database
+    pub fn record_launch(&self, match_id: &str) {
+        let trimmed_id = match_id.trim();
+        if trimmed_id.is_empty() {
+            return;
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+
+        if let Ok(conn) = Connection::open(&self.db_path) {
+            let _ = conn.execute(
+                "INSERT INTO launches (id, count, last_launched)
+                 VALUES (?1, 1, ?2)
+                 ON CONFLICT(id) DO UPDATE SET
+                    count = count + 1,
+                    last_launched = ?2",
+                params![trimmed_id, now],
+            );
+        }
+    }
+
+    /// Fetch map of match_id -> (launch_count) to weight scores
+    pub fn get_launch_counts(&self) -> std::collections::HashMap<String, i32> {
+        let mut map = std::collections::HashMap::new();
+        if let Ok(conn) = self.read_conn.lock() {
+            if let Ok(mut stmt) = conn.prepare("SELECT id, count FROM launches") {
+                if let Ok(rows) = stmt.query_map([], |row| {
+                    let id: String = row.get(0)?;
+                    let count: i32 = row.get(1)?;
+                    Ok((id, count))
+                }) {
+                    for r in rows.flatten() {
+                        map.insert(r.0, r.1);
+                    }
+                }
+            }
+        }
+        map
     }
 
     /// Build the index using a SEPARATE write connection so search queries
@@ -66,8 +182,10 @@ impl Indexer {
         let _ = write_conn.pragma_update(None, "journal_mode", "WAL");
         let _ = write_conn.pragma_update(None, "synchronous", "NORMAL");
 
-        let base_dirs = BaseDirs::new().unwrap();
-        let home_dir = base_dirs.home_dir();
+        let home_dir = BaseDirs::new()
+            .map(|b| b.home_dir().to_path_buf())
+            .or_else(|| std::env::var("HOME").ok().map(PathBuf::from))
+            .unwrap_or_else(std::env::temp_dir);
 
         let mut scan_dirs = Vec::new();
         for path_str in &config.search_paths {
@@ -79,7 +197,7 @@ impl Indexer {
 
         // If no valid scan dirs configured, fall back to home dir
         if scan_dirs.is_empty() {
-            scan_dirs.push(home_dir.to_path_buf());
+            scan_dirs.push(home_dir);
         }
 
         // Start transaction for lightning fast batched inserts
@@ -95,8 +213,9 @@ impl Indexer {
 
         let mut count: usize = 0;
         {
+            // Insert both the raw name and KRunner-style tokenized name for word-boundary matching
             let mut stmt = match tx.prepare(
-                "INSERT INTO files (name, path, extension, modified) VALUES (?1, ?2, ?3, ?4)",
+                "INSERT INTO files (name, name_tokens, path, extension, modified) VALUES (?1, ?2, ?3, ?4, ?5)",
             ) {
                 Ok(s) => s,
                 Err(e) => {
@@ -133,7 +252,9 @@ impl Indexer {
                             }
 
                             let path_str = path.to_string_lossy();
-                            let _ = stmt.execute(params![name, path_str, ext, ""]);
+                            // Pre-tokenize filename for KRunner-style word boundary matching
+                            let name_tokens = tokenize_name_krunner(&name);
+                            let _ = stmt.execute(params![name, name_tokens, path_str, ext, ""]);
                             count += 1;
                         }
                     }
@@ -148,9 +269,18 @@ impl Indexer {
         }
     }
 
-    /// Fuzzy search: query matches against FTS5 table (indexing both name and path),
-    /// supplement with substring LIKE fallback, and rank using advanced fuzzy scoring.
+    /// Fuzzy search: query matches against FTS5 table (indexing name, name_tokens, and path),
+    /// supplement with substring LIKE fallback, and rank using KRunner-style fuzzy scoring.
+    #[allow(dead_code)]
     pub fn search(&self, query: &str) -> Vec<SearchResult> {
+        self.search_with_scores(query)
+            .into_iter()
+            .map(|(r, _)| r)
+            .collect()
+    }
+
+    /// Fuzzy search returning (SearchResult, score) tuples
+    pub fn search_with_scores(&self, query: &str) -> Vec<(SearchResult, i32)> {
         let query = query.trim();
         if query.is_empty() {
             return Vec::new();
@@ -177,19 +307,43 @@ impl Indexer {
         // Keep track of added paths to prevent duplicate candidates
         let mut seen_paths = std::collections::HashSet::new();
 
+        // Also tokenize the query like KRunner for word-boundary matching
+        let query_tokens = tokenize_name_krunner(query);
+        let query_token_terms: Vec<&str> = query_tokens.split_whitespace().collect();
+
         if let Ok(conn) = self.read_conn.lock() {
-            // Construct safe FTS5 query: e.g. "spot* AND lib*"
+            // Construct safe FTS5 query using prefix matching.
+            // Search both raw name/path and the tokenized name_tokens column.
             let fts_query = terms
                 .iter()
                 .map(|t| format!("{}*", t))
                 .collect::<Vec<_>>()
                 .join(" AND ");
 
-            // Query FTS5 table - matching against the virtual table name searches both indexed columns: name and path
+            // Also build a token-based FTS query for the name_tokens column
+            let token_fts_query = if !query_token_terms.is_empty() {
+                let token_part = query_token_terms
+                    .iter()
+                    .map(|t| format!("{}*", t))
+                    .collect::<Vec<_>>()
+                    .join(" AND ");
+                format!("name_tokens : ({})", token_part)
+            } else {
+                String::new()
+            };
+
+            // Combined FTS query: match in name/path OR in tokenized name
+            let combined_fts = if token_fts_query.is_empty() {
+                fts_query.clone()
+            } else {
+                format!("({}) OR ({})", fts_query, token_fts_query)
+            };
+
+            // Query FTS5 table - matching against name, name_tokens, and path columns
             if let Ok(mut stmt) = conn
                 .prepare("SELECT name, path, extension FROM files WHERE files MATCH ?1 LIMIT 300")
             {
-                let rows = stmt.query_map(params![fts_query], |row| {
+                let rows = stmt.query_map(params![combined_fts], |row| {
                     let name: String = row.get(0)?;
                     let path: String = row.get(1)?;
                     let ext: String = row.get(2)?;
@@ -222,12 +376,11 @@ impl Indexer {
                 }
             }
 
-            // 2. Substring LIKE fallback if we didn't get enough candidates or to cover non-word-boundary matches
+            // 2. Substring LIKE & 3-consecutive-letter trigram fallback if FTS returned few results
             if results.len() < 150 {
-                // Construct a LIKE pattern: %term1%term2%
                 let like_pattern = format!("%{}%", terms.join("%"));
                 if let Ok(mut stmt) = conn.prepare(
-                    "SELECT name, path, extension FROM files WHERE lower(name) LIKE ?1 OR lower(path) LIKE ?1 LIMIT 150",
+                    "SELECT name, path, extension FROM files WHERE lower(name) LIKE ?1 OR lower(path) LIKE ?1 LIMIT 200",
                 ) {
                     let rows = stmt.query_map(params![like_pattern], |row| {
                         let name: String = row.get(0)?;
@@ -264,6 +417,53 @@ impl Indexer {
                         }
                     }
                 }
+
+                // 3. Consecutive 3-letter sequence (3-gram) fallback search if results are still sparse
+                if results.len() < 50 && lower_query.chars().count() >= 3 {
+                    let chars: Vec<char> = lower_query.chars().collect();
+                    for window in chars.windows(3) {
+                        let tri: String = window.iter().collect();
+                        let tri_pattern = format!("%{}%", tri);
+                        if let Ok(mut stmt) = conn.prepare(
+                            "SELECT name, path, extension FROM files WHERE lower(name) LIKE ?1 LIMIT 50",
+                        ) {
+                            let rows = stmt.query_map(params![tri_pattern], |row| {
+                                let name: String = row.get(0)?;
+                                let path: String = row.get(1)?;
+                                let ext: String = row.get(2)?;
+                                Ok((name, path, ext))
+                            });
+
+                            if let Ok(rows) = rows {
+                                for row in rows.flatten() {
+                                    let (name, path, ext) = row;
+                                    if seen_paths.contains(&path) {
+                                        continue;
+                                    }
+                                    let score = fuzzy_score(query, &name, &path, &ext);
+                                    if score > 0 {
+                                        seen_paths.insert(path.clone());
+                                        results.push((
+                                            SearchResult {
+                                                name,
+                                                path: Some(path),
+                                                icon_data: None,
+                                                is_app: false,
+                                                exec: None,
+                                                subtitle: None,
+                                                is_websearch: Some(false),
+                                                url: None,
+                                                is_terminal: Some(false),
+                                                is_settings: Some(false),
+                                            },
+                                            score,
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -274,146 +474,84 @@ impl Indexer {
                 .then_with(|| a.0.name.cmp(&b.0.name))
         });
 
-        results.into_iter().map(|(r, _)| r).take(40).collect()
+        results.into_iter().take(40).collect()
     }
 }
 
-/// Advanced fuzzy scoring evaluating filename similarity, subsequence clustering, directory depth, and priority paths.
+/// KRunner-style fuzzy scoring with word-boundary analysis.
+///
+/// Scoring tiers (matching KRunner's QueryMatch relevance model):
+///   - Exact name match:           +12000  (relevance ~1.0)
+///   - Name starts with query:     +6000   (relevance ~0.8)
+///   - Exact word boundary match:  +5000   (relevance ~0.7)
+///   - Word boundary prefix match: +3500   (relevance ~0.6)
+///   - CamelCase token match:      +2500   (relevance ~0.5)
+///   - Substring containment:      +1500   (relevance ~0.3)
+///   - Path-only match:            /2      (relevance ~0.1-0.3)
+///
+/// Coverage ratio boost rewards tight matches (short name matching long query).
 fn fuzzy_score(query: &str, name: &str, path: &str, ext: &str) -> i32 {
-    let query_lower = query.to_lowercase();
+    use fuzzy_matcher::skim::SkimMatcherV2;
+    use fuzzy_matcher::FuzzyMatcher;
+
+    let matcher = SkimMatcherV2::default();
     let name_lower = name.to_lowercase();
-    let path_lower = path.to_lowercase();
+    let query_lower = query.to_lowercase();
 
-    if name_lower == query_lower {
-        return 10000;
-    }
+    let mut score = matcher.fuzzy_match(name, query).unwrap_or(0) as i32;
 
-    let mut score = 0;
+    // Fallback to path if name doesn't match well
+    if score <= 0 {
+        if let Some(path_score) = matcher.fuzzy_match(path, query) {
+            score = (path_score / 2) as i32; // path matches are worth less (KRunner pattern)
+        }
+    } else {
+        // KRunner term boundary analysis: split on non-alphanumeric separators
+        let words: Vec<&str> = name_lower
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .collect();
 
-    // 1. Evaluate filename match strength
-    if name_lower.starts_with(&query_lower) {
-        score += 5000;
-    } else if let Some(idx) = name_lower.find(&query_lower) {
-        // High bonus if substring starts at a word boundary
-        if idx == 0
-            || !name_lower
-                .chars()
-                .nth(idx - 1)
-                .map_or(false, |c| c.is_alphanumeric())
-        {
+        let exact_word_match = words.iter().any(|w| *w == query_lower);
+        let word_prefix_match = words.iter().any(|w| w.starts_with(&query_lower));
+
+        // Also check camelCase-tokenized word boundaries (KRunner applications runner pattern)
+        let camel_tokens = tokenize_name_krunner(name);
+        let camel_words: Vec<&str> = camel_tokens.split_whitespace().collect();
+        let camel_word_match = camel_words.iter().any(|w| *w == query_lower);
+        let camel_prefix_match = camel_words.iter().any(|w| w.starts_with(&query_lower));
+
+        if name_lower == query_lower {
+            score += 12000;
+        } else if name_lower.starts_with(&query_lower) {
+            score += 6000;
+        } else if exact_word_match {
+            score += 5000;
+        } else if word_prefix_match {
+            score += 3500;
+        } else if camel_word_match {
             score += 3000;
-        } else {
-            score += 1500;
+        } else if camel_prefix_match {
+            score += 2500;
         }
-    } else if is_subsequence(&query_lower, &name_lower) {
-        score += 800;
-        score += score_subsequence_clustering(&query_lower, &name_lower);
-    } else if path_lower.contains(&query_lower) {
-        // Matches path, but not filename directly
-        score += 400;
-    } else if is_subsequence(&query_lower, &path_lower) {
-        score += 100;
-    }
 
-    // 2. Evaluate multi-word term matches
-    let terms: Vec<&str> = query_lower.split_whitespace().collect();
-    if terms.len() > 1 {
-        let name_matches = terms.iter().filter(|&&t| name_lower.contains(t)).count();
-        let path_matches = terms.iter().filter(|&&t| path_lower.contains(t)).count();
-
-        if name_matches == terms.len() {
-            // All terms match the filename
-            score += 2000;
-        } else if name_matches + path_matches >= terms.len() {
-            // Terms are distributed across filename and directory paths
-            score += 1000 + (name_matches as i32 * 300);
-        } else {
-            // Not all terms matched, query is mismatch
-            return 0;
+        // KRunner query coverage ratio boost (rewarding tight matches)
+        if !name_lower.is_empty() {
+            let coverage_ratio = (query_lower.len() as f32) / (name_lower.len() as f32);
+            score += (coverage_ratio * 1500.0) as i32;
         }
-    } else if terms.len() == 1 {
-        if score == 0 {
-            return 0;
+
+        // Slightly penalize package installers/system archives
+        let ext_lower = ext.to_lowercase();
+        if matches!(
+            ext_lower.as_str(),
+            "apk" | "deb" | "rpm" | "iso" | "appimage" | "flatpakref"
+        ) {
+            score -= 3000;
         }
-    }
-
-    // 3. Folder depth penalty (prefer shallow files)
-    let slash_count = path.chars().filter(|&c| c == '/').count() as i32;
-    score -= slash_count * 50;
-
-    // 4. Name and path length penalty (prefer exact fits over huge strings)
-    score -= (name.len() as i32) * 5;
-    score -= (path.len() as i32) * 2;
-
-    // 5. High-priority directory bonuses
-    if path_lower.contains("/projects/") || path_lower.contains("/src/") {
-        score += 400;
-    }
-    if path_lower.contains("/desktop/")
-        || path_lower.contains("/documents/")
-        || path_lower.contains("/downloads/")
-    {
-        score += 250;
-    }
-
-    // 6. Common code, document, and media formats bonus
-    let important_exts = [
-        "rs", "js", "ts", "py", "sh", "json", "html", "css", "md", "txt", // Code / text
-        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", // Documents
-        "png", "jpg", "jpeg", "svg", "webp", // Graphics
-        "mp3", "mp4", "mkv", "wav", // Media
-    ];
-    if important_exts.contains(&ext.to_lowercase().as_str()) {
-        score += 150;
     }
 
     score
-}
-
-fn score_subsequence_clustering(needle: &str, haystack: &str) -> i32 {
-    let mut score = 0;
-    let mut needle_chars = needle.chars().peekable();
-    let mut last_idx = None;
-    let mut total_distance = 0;
-
-    for (h_idx, h_char) in haystack.chars().enumerate() {
-        if let Some(&n_char) = needle_chars.peek() {
-            if h_char == n_char {
-                needle_chars.next();
-                if let Some(prev) = last_idx {
-                    let dist = h_idx - prev;
-                    total_distance += dist;
-                }
-                last_idx = Some(h_idx);
-            }
-        } else {
-            break;
-        }
-    }
-
-    if needle_chars.peek().is_none() && last_idx.is_some() {
-        let needle_len = needle.len();
-        if needle_len > 1 {
-            let ideal_dist = needle_len - 1;
-            let excess = total_distance - ideal_dist;
-            score += (250_i32).saturating_sub((excess as i32) * 15);
-        }
-    }
-    score
-}
-
-fn is_subsequence(needle: &str, haystack: &str) -> bool {
-    let mut it = haystack.chars();
-    for c in needle.chars() {
-        loop {
-            match it.next() {
-                Some(h) if h == c => break,
-                Some(_) => continue,
-                None => return false,
-            }
-        }
-    }
-    true
 }
 
 /// Parse ~/.config/user-dirs.dirs to get the user's configured XDG directories.

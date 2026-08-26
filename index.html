@@ -5,29 +5,36 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SpotSearch - Fast & Lightweight Desktop Launcher for Linux & Windows</title>
   <meta name="description" content="SpotSearch is a fast, lightweight, floating search launcher for Linux and Windows built with Tauri v2, Rust, and JavaScript. Featuring AI Assistant, file search, app launching, and instant math calculator." />
-  
+
   <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  
+
   <style>
     :root {
-      --bg-dark: #0a0c10;
-      --bg-card: rgba(22, 27, 34, 0.7);
-      --bg-card-hover: rgba(33, 38, 45, 0.8);
-      --border-color: rgba(255, 255, 255, 0.1);
-      --accent-glow: rgba(56, 189, 248, 0.15);
+      --bg-dark: #07090e;
+      --glass-bg: rgba(255, 255, 255, 0.05);
+      --glass-bg-hover: rgba(255, 255, 255, 0.12);
+      --glass-bg-active: rgba(255, 255, 255, 0.18);
+      --glass-card: rgba(20, 24, 40, 0.45);
+      --glass-card-hover: rgba(32, 38, 62, 0.58);
+      --border-glass: rgba(255, 255, 255, 0.18);
+      --border-glass-light: rgba(255, 255, 255, 0.35);
+      --glass-specular: inset 0 1px 1px rgba(255, 255, 255, 0.4);
+      --accent-glow: rgba(56, 189, 248, 0.35);
       --accent-cyan: #38bdf8;
-      --accent-purple: #a855f7;
-      --accent-gradient: linear-gradient(135deg, #38bdf8 0%, #818cf8 50%, #a855f7 100%);
-      --text-main: #f3f4f6;
-      --text-muted: #9ca3af;
-      --text-dim: #6b7280;
-      --radius-lg: 16px;
-      --radius-md: 12px;
-      --radius-sm: 8px;
-      --transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+      --accent-purple: #c084fc;
+      --accent-pink: #f472b6;
+      --accent-gradient: linear-gradient(135deg, #ffffff 0%, #38bdf8 40%, #c084fc 100%);
+      --glass-shadow: 0 30px 60px rgba(0, 0, 0, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.25);
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --radius-lg: 24px;
+      --radius-md: 16px;
+      --radius-sm: 10px;
+      --transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
     }
 
     * {
@@ -42,10 +49,76 @@
       color: var(--text-main);
       line-height: 1.6;
       overflow-x: hidden;
-      background-image: 
-        radial-gradient(circle at 15% 15%, rgba(56, 189, 248, 0.08) 0%, transparent 40%),
-        radial-gradient(circle at 85% 65%, rgba(168, 85, 247, 0.08) 0%, transparent 40%);
-      background-attachment: fixed;
+      position: relative;
+      min-height: 100vh;
+    }
+
+    /* Apple Glass Dynamic Ambient Bubbles Layer */
+    .apple-glass-bubbles-layer {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+      overflow: hidden;
+    }
+
+    .glass-bubble {
+      position: absolute;
+      border-radius: 50%;
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      box-shadow:
+        0 20px 45px rgba(0, 0, 0, 0.25),
+        inset 0 2px 4px rgba(255, 255, 255, 0.6),
+        inset 0 -4px 10px rgba(0, 0, 0, 0.2);
+      will-change: transform, left, top;
+    }
+
+    /* Ambient Light Orbs */
+    .glass-orb {
+      position: fixed;
+      border-radius: 50%;
+      filter: blur(120px);
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.55;
+      animation: floatOrb 20s ease-in-out infinite alternate;
+    }
+
+    .orb-1 {
+      width: 550px;
+      height: 550px;
+      top: -100px;
+      left: -100px;
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.3) 0%, rgba(0, 0, 0, 0) 70%);
+    }
+
+    .orb-2 {
+      width: 650px;
+      height: 650px;
+      top: 25%;
+      right: -150px;
+      background: radial-gradient(circle, rgba(192, 132, 252, 0.25) 0%, rgba(0, 0, 0, 0) 70%);
+      animation-delay: -6s;
+    }
+
+    .orb-3 {
+      width: 500px;
+      height: 500px;
+      bottom: 10%;
+      left: 15%;
+      background: radial-gradient(circle, rgba(244, 114, 182, 0.2) 0%, rgba(0, 0, 0, 0) 70%);
+      animation-delay: -12s;
+    }
+
+    @keyframes floatOrb {
+      0% { transform: translate(0, 0) scale(1); }
+      50% { transform: translate(50px, 70px) scale(1.15); }
+      100% { transform: translate(-40px, 40px) scale(0.9); }
     }
 
     code, pre {
@@ -57,6 +130,8 @@
       max-width: 1140px;
       margin: 0 auto;
       padding: 0 24px;
+      position: relative;
+      z-index: 1;
     }
 
     /* Header Navigation */
@@ -64,39 +139,46 @@
       position: sticky;
       top: 0;
       z-index: 100;
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      background: rgba(10, 12, 16, 0.75);
-      border-bottom: 1px solid var(--border-color);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      background: rgba(7, 9, 14, 0.65);
+      border-bottom: 1px solid var(--border-glass);
+      box-shadow: 0 4px 30px rgba(0, 0, 0, 0.3);
     }
 
     .nav-inner {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      height: 72px;
+      height: 76px;
     }
 
     .brand {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 14px;
       text-decoration: none;
       color: var(--text-main);
       font-weight: 700;
-      font-size: 1.25rem;
+      font-size: 1.3rem;
       letter-spacing: -0.02em;
     }
 
     .brand-icon {
-      width: 38px;
-      height: 38px;
+      width: 40px;
+      height: 40px;
       border-radius: var(--radius-md);
+      box-shadow: 0 4px 12px rgba(56, 189, 248, 0.3);
+      transition: var(--transition);
+    }
+
+    .brand:hover .brand-icon {
+      transform: scale(1.05) rotate(3deg);
     }
 
     .nav-links {
       display: flex;
-      gap: 24px;
+      gap: 28px;
       align-items: center;
       list-style: none;
     }
@@ -107,36 +189,44 @@
       font-size: 0.95rem;
       font-weight: 500;
       transition: var(--transition);
+      padding: 6px 12px;
+      border-radius: var(--radius-sm);
     }
 
     .nav-links a:hover {
-      color: var(--accent-cyan);
+      color: var(--text-main);
+      background: var(--glass-bg-hover);
+      backdrop-filter: blur(8px);
     }
 
     .btn-github {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      padding: 8px 16px;
+      gap: 10px;
+      padding: 9px 18px;
       border-radius: var(--radius-sm);
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid var(--border-color);
+      background: var(--glass-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border-glass);
       color: var(--text-main);
       text-decoration: none;
       font-size: 0.9rem;
       font-weight: 600;
       transition: var(--transition);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
     }
 
     .btn-github:hover {
-      background: rgba(255, 255, 255, 0.15);
-      border-color: rgba(255, 255, 255, 0.25);
-      transform: translateY(-1px);
+      background: var(--glass-bg-hover);
+      border-color: var(--border-glass-light);
+      transform: translateY(-2px);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4), inset 0 1px 1px rgba(255, 255, 255, 0.2);
     }
 
     /* Hero Section */
     .hero {
-      padding: 90px 0 60px;
+      padding: 100px 0 70px;
       text-align: center;
       position: relative;
     }
@@ -145,34 +235,39 @@
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      padding: 6px 14px;
+      padding: 7px 18px;
       border-radius: 999px;
-      background: rgba(56, 189, 248, 0.1);
-      border: 1px solid rgba(56, 189, 248, 0.2);
+      background: rgba(56, 189, 248, 0.08);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(56, 189, 248, 0.3);
       color: var(--accent-cyan);
       font-size: 0.85rem;
       font-weight: 600;
-      margin-bottom: 24px;
+      margin-bottom: 28px;
+      box-shadow: 0 4px 20px rgba(56, 189, 248, 0.15);
     }
 
     .hero h1 {
-      font-size: 3.5rem;
+      font-size: 3.75rem;
       font-weight: 800;
       line-height: 1.15;
       letter-spacing: -0.03em;
-      margin-bottom: 20px;
+      margin-bottom: 24px;
+      text-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
     }
 
     .gradient-text {
       background: var(--accent-gradient);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
+      filter: drop-shadow(0 4px 12px rgba(56, 189, 248, 0.3));
     }
 
     .hero p {
       max-width: 680px;
-      margin: 0 auto 36px;
-      font-size: 1.15rem;
+      margin: 0 auto 40px;
+      font-size: 1.2rem;
       color: var(--text-muted);
       font-weight: 400;
     }
@@ -180,50 +275,55 @@
     .hero-actions {
       display: flex;
       justify-content: center;
-      gap: 16px;
+      gap: 18px;
       flex-wrap: wrap;
-      margin-bottom: 50px;
+      margin-bottom: 60px;
     }
 
     .btn-primary {
       display: inline-flex;
       align-items: center;
       gap: 10px;
-      padding: 14px 28px;
+      padding: 15px 32px;
       border-radius: var(--radius-md);
       background: var(--accent-gradient);
       color: #05070a;
       font-weight: 700;
-      font-size: 1rem;
+      font-size: 1.05rem;
       text-decoration: none;
       transition: var(--transition);
-      box-shadow: 0 8px 24px rgba(56, 189, 248, 0.25);
+      box-shadow: 0 10px 30px rgba(56, 189, 248, 0.35);
+      border: 1px solid rgba(255, 255, 255, 0.3);
     }
 
     .btn-primary:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 12px 30px rgba(56, 189, 248, 0.35);
+      transform: translateY(-3px) scale(1.02);
+      box-shadow: 0 16px 40px rgba(56, 189, 248, 0.5);
     }
 
     .btn-secondary {
       display: inline-flex;
       align-items: center;
       gap: 10px;
-      padding: 14px 28px;
+      padding: 15px 32px;
       border-radius: var(--radius-md);
-      background: var(--bg-card);
-      border: 1px solid var(--border-color);
+      background: var(--glass-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-glass);
       color: var(--text-main);
       font-weight: 600;
-      font-size: 1rem;
+      font-size: 1.05rem;
       text-decoration: none;
       transition: var(--transition);
+      box-shadow: var(--glass-shadow);
     }
 
     .btn-secondary:hover {
-      background: var(--bg-card-hover);
-      border-color: rgba(255, 255, 255, 0.2);
-      transform: translateY(-2px);
+      background: var(--glass-bg-hover);
+      border-color: var(--border-glass-light);
+      transform: translateY(-3px);
+      box-shadow: 0 16px 35px rgba(0, 0, 0, 0.4), inset 0 1px 1px rgba(255, 255, 255, 0.25);
     }
 
     .hero-preview {
@@ -231,136 +331,175 @@
       margin: 0 auto;
       max-width: 960px;
       border-radius: var(--radius-lg);
-      border: 1px solid var(--border-color);
-      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
+      border: 1px solid var(--border-glass-light);
+      box-shadow: 0 30px 60px -15px rgba(0, 0, 0, 0.8), 0 0 40px rgba(56, 189, 248, 0.15);
       overflow: hidden;
-      background: var(--bg-card);
+      background: var(--glass-card);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      padding: 10px;
+      transition: var(--transition);
+    }
+
+    .hero-preview:hover {
+      border-color: rgba(255, 255, 255, 0.3);
+      box-shadow: 0 35px 70px -15px rgba(0, 0, 0, 0.9), 0 0 50px rgba(192, 132, 252, 0.2);
     }
 
     .hero-preview img {
       width: 100%;
       height: auto;
       display: block;
+      border-radius: calc(var(--radius-lg) - 8px);
     }
 
     /* Hotkey Banner */
     .hotkey-banner {
-      margin: 40px auto 0;
+      margin: 45px auto 0;
       display: inline-flex;
       align-items: center;
-      gap: 10px;
-      padding: 10px 20px;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid var(--border-color);
+      gap: 12px;
+      padding: 12px 24px;
+      background: var(--glass-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-glass);
       border-radius: var(--radius-md);
       font-size: 0.95rem;
       color: var(--text-muted);
+      box-shadow: var(--glass-shadow);
     }
 
     kbd {
-      background: rgba(255, 255, 255, 0.1);
-      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(6px);
+      border: 1px solid rgba(255, 255, 255, 0.25);
       border-radius: 6px;
-      padding: 3px 8px;
+      padding: 4px 10px;
       font-size: 0.85rem;
       color: var(--text-main);
-      box-shadow: inset 0 -1px 0 rgba(0,0,0,0.3);
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+      font-weight: 600;
     }
 
     /* Section Styling */
     section {
-      padding: 80px 0;
-      border-top: 1px solid var(--border-color);
+      padding: 90px 0;
+      border-top: 1px solid var(--border-glass);
+      position: relative;
     }
 
     .section-title {
       text-align: center;
-      margin-bottom: 50px;
+      margin-bottom: 56px;
     }
 
     .section-title h2 {
-      font-size: 2.25rem;
-      font-weight: 700;
-      margin-bottom: 12px;
+      font-size: 2.5rem;
+      font-weight: 800;
+      margin-bottom: 14px;
       letter-spacing: -0.02em;
     }
 
     .section-title p {
       color: var(--text-muted);
-      font-size: 1.05rem;
+      font-size: 1.1rem;
     }
 
     /* Features Grid */
     .features-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-      gap: 24px;
+      gap: 28px;
     }
 
     .feature-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border-color);
+      background: var(--glass-card);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--border-glass);
       border-radius: var(--radius-lg);
-      padding: 30px;
+      padding: 32px;
       transition: var(--transition);
+      box-shadow: var(--glass-shadow);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .feature-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent);
     }
 
     .feature-card:hover {
-      background: var(--bg-card-hover);
-      border-color: rgba(255, 255, 255, 0.2);
-      transform: translateY(-4px);
+      background: var(--glass-card-hover);
+      border-color: var(--border-glass-light);
+      transform: translateY(-6px);
+      box-shadow: 0 25px 50px rgba(0, 0, 0, 0.6), inset 0 1px 1px rgba(255, 255, 255, 0.25), 0 0 30px rgba(56, 189, 248, 0.15);
     }
 
     .feature-icon {
-      width: 48px;
-      height: 48px;
+      width: 52px;
+      height: 52px;
       border-radius: var(--radius-md);
-      background: rgba(56, 189, 248, 0.1);
+      background: rgba(56, 189, 248, 0.12);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(56, 189, 248, 0.25);
       color: var(--accent-cyan);
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 1.5rem;
-      margin-bottom: 20px;
+      font-size: 1.6rem;
+      margin-bottom: 22px;
+      box-shadow: 0 4px 15px rgba(56, 189, 248, 0.2);
     }
 
     .feature-card h3 {
-      font-size: 1.2rem;
+      font-size: 1.25rem;
       font-weight: 700;
-      margin-bottom: 10px;
+      margin-bottom: 12px;
     }
 
     .feature-card p {
       color: var(--text-muted);
-      font-size: 0.95rem;
-      line-height: 1.5;
+      font-size: 0.98rem;
+      line-height: 1.6;
     }
 
     /* Tab Switcher for Install */
     .install-box {
-      max-width: 800px;
+      max-width: 840px;
       margin: 0 auto;
-      background: var(--bg-card);
-      border: 1px solid var(--border-color);
+      background: var(--glass-card);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid var(--border-glass);
       border-radius: var(--radius-lg);
       overflow: hidden;
+      box-shadow: var(--glass-shadow);
     }
 
     .install-tabs {
       display: flex;
-      background: rgba(0, 0, 0, 0.2);
-      border-bottom: 1px solid var(--border-color);
+      background: rgba(0, 0, 0, 0.3);
+      border-bottom: 1px solid var(--border-glass);
+      backdrop-filter: blur(12px);
     }
 
     .tab-btn {
       flex: 1;
-      padding: 16px;
+      padding: 18px;
       background: none;
       border: none;
       color: var(--text-muted);
       font-family: inherit;
       font-weight: 600;
-      font-size: 1rem;
+      font-size: 1.05rem;
       cursor: pointer;
       display: flex;
       align-items: center;
@@ -371,13 +510,14 @@
 
     .tab-btn.active {
       color: var(--accent-cyan);
-      background: rgba(255, 255, 255, 0.03);
+      background: rgba(255, 255, 255, 0.05);
       border-bottom: 2px solid var(--accent-cyan);
+      backdrop-filter: blur(16px);
     }
 
     .tab-content {
       display: none;
-      padding: 28px;
+      padding: 32px;
     }
 
     .tab-content.active {
@@ -385,18 +525,20 @@
     }
 
     .command-block {
-      background: rgba(10, 12, 16, 0.9);
-      border: 1px solid var(--border-color);
+      background: rgba(5, 7, 12, 0.75);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border-glass);
       border-radius: var(--radius-md);
-      padding: 16px 20px;
-      margin: 14px 0 20px;
+      padding: 18px 22px;
+      margin: 16px 0 24px;
       position: relative;
       overflow-x: auto;
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5);
     }
 
     .command-block code {
       color: var(--accent-cyan);
-      font-size: 0.9rem;
+      font-size: 0.92rem;
       white-space: pre-wrap;
     }
 
@@ -404,8 +546,8 @@
     .shortcuts-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-      gap: 16px;
-      max-width: 860px;
+      gap: 18px;
+      max-width: 880px;
       margin: 0 auto;
     }
 
@@ -413,10 +555,20 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      background: var(--bg-card);
-      border: 1px solid var(--border-color);
-      padding: 16px 20px;
+      background: var(--glass-card);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--border-glass);
+      padding: 18px 22px;
       border-radius: var(--radius-md);
+      box-shadow: var(--glass-shadow);
+      transition: var(--transition);
+    }
+
+    .shortcut-item:hover {
+      border-color: var(--border-glass-light);
+      transform: translateY(-2px);
+      background: var(--glass-card-hover);
     }
 
     .shortcut-desc {
@@ -427,16 +579,21 @@
 
     /* Footer */
     footer {
-      border-top: 1px solid var(--border-color);
-      padding: 40px 0;
+      border-top: 1px solid var(--border-glass);
+      padding: 45px 0;
       text-align: center;
       color: var(--text-dim);
-      font-size: 0.9rem;
+      font-size: 0.92rem;
+      background: rgba(7, 9, 14, 0.8);
+      backdrop-filter: blur(16px);
+      position: relative;
+      z-index: 1;
     }
 
     footer a {
       color: var(--text-muted);
       text-decoration: none;
+      transition: var(--transition);
     }
 
     footer a:hover {
@@ -446,7 +603,7 @@
     /* Responsive */
     @media (max-width: 768px) {
       .hero h1 {
-        font-size: 2.4rem;
+        font-size: 2.5rem;
       }
       .nav-links {
         display: none;
@@ -455,6 +612,10 @@
   </style>
 </head>
 <body>
+  <!-- Glassmorphism Animated Ambient Orbs -->
+  <div class="glass-orb orb-1"></div>
+  <div class="glass-orb orb-2"></div>
+  <div class="glass-orb orb-3"></div>
 
   <!-- Header Navigation -->
   <header>
@@ -484,7 +645,7 @@
       </div>
       <h1>Next-Gen Desktop Search & <br/><span class="gradient-text">Spotlight Launcher</span></h1>
       <p>Fast, lightweight floating search launcher for Linux & Windows. Instant file indexing, desktop app launcher, AI assistant, and live math calculator built into one sleek bar.</p>
-      
+
       <div class="hero-actions">
         <a href="#install" class="btn-primary">
           <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
@@ -515,20 +676,20 @@
       <div class="features-grid">
         <div class="feature-card">
           <div class="feature-icon">⚡</div>
-          <h3>Instant Search</h3>
+          <h3>FTS5 File Search</h3>
           <p>Ultra-fast file indexing engine powered by SQLite FTS5 and Rust for zero-latency queries across your drive.</p>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-icon">⚙️</div>
+          <h3>System Action Runner</h3>
+          <p>Execute OS system intents directly using <code>/</code> commands like <code>/lock</code>, <code>/logout</code>, <code>/reboot</code>, <code>/shutdown</code>, <code>/volume_up</code>, or <code>/mute</code>.</p>
         </div>
 
         <div class="feature-card">
           <div class="feature-icon">🤖</div>
           <h3>AI Assistant</h3>
           <p>Stream responses from local AI directly in your search bar using <code>&gt; prompt</code> (powered by Antigravity / <code>agy</code> CLI).</p>
-        </div>
-
-        <div class="feature-card">
-          <div class="feature-icon">🚀</div>
-          <h3>Smart App Launcher</h3>
-          <p>Automatically indexes <code>.desktop</code> apps on Linux and Start Menu shortcuts (<code>.lnk</code>, <code>.exe</code>) on Windows.</p>
         </div>
 
         <div class="feature-card">
@@ -539,8 +700,8 @@
 
         <div class="feature-card">
           <div class="feature-icon">🐧</div>
-          <h3>Cross-Platform</h3>
-          <p>Native support for Linux (Wayland & X11 with Hyprland/i3/Sway integrations) and Windows 10/11.</p>
+          <h3>Standalone KRunner Successor</h3>
+          <p>KRunner power and desktop actions without KDE plasma dependency. Works natively on Linux (Wayland & X11) and Windows 10/11.</p>
         </div>
 
         <div class="feature-card">
@@ -627,6 +788,18 @@ cd spotsearch
           <div><kbd>Enter</kbd></div>
         </div>
         <div class="shortcut-item">
+          <span class="shortcut-desc">Copy Path / Value to Clipboard</span>
+          <div><kbd>Alt</kbd> + <kbd>Enter</kbd></div>
+        </div>
+        <div class="shortcut-item">
+          <span class="shortcut-desc">Open Containing Folder</span>
+          <div><kbd>Ctrl</kbd> + <kbd>Enter</kbd></div>
+        </div>
+        <div class="shortcut-item">
+          <span class="shortcut-desc">System Actions / Commands</span>
+          <div><kbd>/</kbd> <span>+ intent (lock, reboot, mute...)</span></div>
+        </div>
+        <div class="shortcut-item">
           <span class="shortcut-desc">Dismiss Launcher</span>
           <div><kbd>Esc</kbd></div>
         </div>
@@ -673,8 +846,19 @@ exec-once = spotsearch</code>
     </div>
   </footer>
 
-  <script>
-    function switchTab(os) {
+  <script type="module">
+    import { GlassBubbleEngine } from './src/js/glass-bubbles.js';
+
+    document.addEventListener('DOMContentLoaded', () => {
+      new GlassBubbleEngine(document.body, {
+        count: 22,
+        minSize: 60,
+        maxSize: 240,
+        interactive: true
+      });
+    });
+
+    window.switchTab = function(os) {
       document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
       document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
 
@@ -685,7 +869,7 @@ exec-once = spotsearch</code>
         document.querySelectorAll('.tab-btn')[1].classList.add('active');
         document.getElementById('tab-windows').classList.add('active');
       }
-    }
+    };
   </script>
 </body>
 </html>

@@ -227,12 +227,30 @@ else
     fi
 fi
 
+# Download AI Models and configure WASM for offline embedded AI
+SKIP_AI=false
+for arg in "$@"; do
+    if [ "$arg" = "--skip-ai" ] || [ "$arg" = "--no-ai" ]; then
+        SKIP_AI=true
+    fi
+done
+
+if [ "$SKIP_AI" = "true" ]; then
+    echo -e "${YELLOW}⚡ Skipping AI model pre-fetching (--skip-ai flag provided).${NC}"
+else
+    echo -e "${YELLOW}🤖 Pre-fetching offline AI models by default (~30MB)...${NC}"
+    python3 scripts/download_models.py || echo -e "${YELLOW}⚠️ AI model download failed, continuing without pre-fetched AI models.${NC}"
+    mkdir -p src/wasm
+    cp -r node_modules/@xenova/transformers/dist/*.wasm src/wasm/ || true
+fi
+
+
 # Build the Tauri application in release mode (no-bundle to bypass external packaging requirements like linuxdeploy)
 echo -e "${YELLOW}🏗️  Building SpotSearch in release mode (this might take a minute)...${NC}"
-npm run tauri build -- --no-bundle
+CARGO_BUILD_JOBS=2 npm run tauri build -- --no-bundle
 
 # Verify build output
-BINARY_SOURCE="src-tauri/target/release/tauri-app"
+BINARY_SOURCE="src-tauri/target/release/spotsearch"
 if [ ! -f "$BINARY_SOURCE" ]; then
     echo -e "${RED}Error: Build succeeded but binary was not found at $BINARY_SOURCE.${NC}"
     exit 1
@@ -244,12 +262,30 @@ mkdir -p "$HOME/.local/bin"
 mkdir -p "$HOME/.local/share/icons/hicolor/scalable/apps"
 mkdir -p "$HOME/.local/share/applications"
 mkdir -p "$HOME/.local/share/spotsearch"
+mkdir -p "$HOME/.config/spotsearch"
+
+if [ -f "src-tauri/src/config.rs.example" ]; then
+    cp "src-tauri/src/config.rs.example" "$HOME/.config/spotsearch/config.rs.example"
+fi
+
 
 # Copy binary to local user directory (doesn't require sudo)
 echo -e "${YELLOW}📦 Installing SpotSearch binary to ~/.local/bin/...${NC}"
 rm -f "$HOME/.local/bin/spotsearch"
 cp "$BINARY_SOURCE" "$HOME/.local/bin/spotsearch"
 chmod +x "$HOME/.local/bin/spotsearch"
+
+if [ -f "scripts/spotsearch-settings-qt.py" ]; then
+    cp "scripts/spotsearch-settings-qt.py" "$HOME/.local/bin/spotsearch-settings-qt"
+    chmod +x "$HOME/.local/bin/spotsearch-settings-qt"
+fi
+
+if [ -f "src-tauri/target/release/spotsearch-settings-gtk" ]; then
+    cp "src-tauri/target/release/spotsearch-settings-gtk" "$HOME/.local/bin/spotsearch-settings-gtk"
+    chmod +x "$HOME/.local/bin/spotsearch-settings-gtk"
+fi
+
+
 
 # System-wide installation (requires sudo, skipped if run non-interactively or denied)
 if [ "$AUTO_UPDATE" = "true" ]; then

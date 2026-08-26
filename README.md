@@ -2,15 +2,17 @@
 
 SpotSearch is a fast, lightweight, floating search launcher for **Linux** and **Windows**, built with Tauri v2, Rust, and JavaScript.
 
-SpotSearch provides instant desktop search, application launching, file indexing, web search, dynamic inline calculator, custom styling, and an AI assistant—delivering a sleek Spotlight/Raycast-like experience.
+SpotSearch provides instant desktop search, application launching, fil<D-h>e indexing, web search, dynamic inline calculator, custom styling, and an AI assistant—delivering a sleek Spotlight/Raycast-like experience.
 
 ---
 
 ## 🚀 Features
 
-- **Cross-Platform:** Native support for both **Linux** (Wayland & X11) and **Windows** (10 / 11).
+- **Cross-Platform:** Native standalone runner for **Linux** (Wayland & X11) and **Windows** (10 / 11) with zero KDE Plasma desktop dependency.
 - **Global Hotkey:** Toggle the launcher overlay with `Alt+Shift+Space` (or your customized global shortcut).
+- **System Action Runner:** Execute OS intents with `/` commands (`/lock`, `/logout`, `/reboot`, `/shutdown`, `/volume_up`, `/volume_down`, `/mute`, `/media_play_pause`, `/next`, `/prev`).
 - **Instant Search:** Fast SQLite FTS5 file indexing engine written in Rust.
+- **Action Modifiers:** `Alt+Enter` to copy path/value to clipboard, `Ctrl+Enter` to open target file location.
 - **App Launcher:**
   - **Linux:** Automatically indexes `.desktop` application entries.
   - **Windows:** Automatically indexes Start Menu shortcuts (`.lnk`, `.url`, `.exe`).
@@ -33,7 +35,7 @@ Choose your operating system below for complete setup instructions.
 Run the automated installation script, which detects your Linux distribution, checks system dependencies, builds the release binary, and configures user paths:
 
 ```bash
-git clone https://github.com/your-username/spotsearch.git
+git clone https://github.com/ysfgrgO7/spotsearch.git
 cd spotsearch
 bash install.sh
 ```
@@ -42,7 +44,7 @@ bash install.sh
 ```bash
 npm install
 npm run tauri build
-sudo apt install ./src-tauri/target/release/bundle/deb/tauri-app_*.deb
+sudo apt install ./src-tauri/target/release/bundle/deb/spotsearch_*.deb
 ```
 
 #### Option 3: Manual Binary Install
@@ -51,7 +53,7 @@ npm install
 npm run tauri build
 
 mkdir -p ~/.local/bin
-cp src-tauri/target/release/tauri-app ~/.local/bin/spotsearch
+cp src-tauri/target/release/spotsearch ~/.local/bin/spotsearch
 chmod +x ~/.local/bin/spotsearch
 ```
 
@@ -63,7 +65,7 @@ chmod +x ~/.local/bin/spotsearch
 Run the automated PowerShell installer script in an elevated or standard PowerShell window:
 
 ```powershell
-git clone https://github.com/your-username/spotsearch.git
+git clone https://github.com/ysfgrgO7/spotsearch.git
 cd spotsearch
 .\install.ps1
 ```
@@ -188,17 +190,27 @@ exec --no-startup-id spotsearch
 
 ---
 
-## 💻 Development & Building
+## 💻 Development & Testing
 
-Run locally in development mode:
+### Running locally (Dev Mode)
+Run the application in development mode with live reloading:
 ```bash
 npm run tauri dev
 ```
 
-Build production bundle:
+### Running Rust Tests
+To run unit and integration tests for the Rust backend:
+```bash
+cd src-tauri
+cargo test
+```
+
+### Building Production Release
+Build the compiled release package locally:
 ```bash
 npm run tauri build
 ```
+
 
 ---
 

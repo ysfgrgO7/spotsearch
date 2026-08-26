@@ -41,6 +41,12 @@ if (-not (Test-Path $TargetDir)) {
     New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
 }
 
+$ConfigExampleSource = "src-tauri\src\config.rs.example"
+if (Test-Path $ConfigExampleSource) {
+    Copy-Item -Path $ConfigExampleSource -Destination (Join-Path $TargetDir "config.rs.example") -Force
+}
+
+
 $ExeSource = "src-tauri\target\release\spotsearch.exe"
 if (-not (Test-Path $ExeSource)) {
     # Fallback check for tauri-app.exe or spotsearch.exe
@@ -54,6 +60,11 @@ if (-not $ExeSource -or -not (Test-Path $ExeSource)) {
 
 Write-Host "• Copying binary to $TargetDir..." -ForegroundColor Yellow
 Copy-Item -Path $ExeSource -Destination (Join-Path $TargetDir "spotsearch.exe") -Force
+
+$WinSettingsSource = "src-tauri\target\release\spotsearch-settings-win.exe"
+if (Test-Path $WinSettingsSource) {
+    Copy-Item -Path $WinSettingsSource -Destination (Join-Path $TargetDir "spotsearch-settings-win.exe") -Force
+}
 
 # Save version and repo path metadata for updates
 Set-Content -Path (Join-Path $TargetDir "version") -Value "1.1.0" -NoNewline

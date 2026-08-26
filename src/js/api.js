@@ -13,6 +13,8 @@ export const api = {
   // AI Assistant
   askAi: (query) => getTauri().core?.invoke("ask_ai", { query }),
   checkAgyStatus: () => getTauri().core?.invoke("check_agy_status"),
+  readFileContext: (path) => getTauri().core?.invoke("read_file_context", { path }),
+  executeSystemIntent: (action) => getTauri().core?.invoke("execute_system_intent", { action }),
 
   // Settings & Configuration
   getConfig: () => getTauri().core?.invoke("get_config"),

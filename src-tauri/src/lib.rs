@@ -148,7 +148,9 @@ pub fn run() {
             commands::register_shortcut,
             commands::get_installed_terminals,
             commands::ask_ai,
-            commands::check_agy_status
+            commands::check_agy_status,
+            commands::read_file_context,
+            commands::execute_system_intent
         ])
         .setup(|app| {
             // Manage window toggle state
@@ -192,9 +194,12 @@ pub fn run() {
             let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&toggle_i, &settings_i, &quit_i])?;
 
-            let _tray = TrayIconBuilder::new()
-                .icon(app.default_window_icon().cloned().unwrap())
-                .menu(&menu)
+            let mut tray_builder = TrayIconBuilder::new().menu(&menu);
+            if let Some(icon) = app.default_window_icon().cloned() {
+                tray_builder = tray_builder.icon(icon);
+            }
+
+            let _tray = tray_builder
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "toggle" => {
                         toggle_main_window(app);

@@ -66,6 +66,10 @@ fn default_terminal_apps() -> Vec<String> {
     ]
 }
 
+fn default_enable_ai_indexing() -> bool {
+    true
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct AppConfig {
     pub theme: ThemeColors,
@@ -87,12 +91,16 @@ pub struct AppConfig {
     pub terminal: String,
     #[serde(default = "default_terminal_apps")]
     pub terminal_apps: Vec<String>,
+    #[serde(default = "default_enable_ai_indexing")]
+    pub enable_ai_indexing: bool,
 }
 
 impl Default for AppConfig {
     fn default() -> Self {
-        let base_dirs = BaseDirs::new().expect("Failed to get base dirs");
-        let home_dir = base_dirs.home_dir().to_string_lossy().to_string();
+        let home_dir = BaseDirs::new()
+            .map(|b| b.home_dir().to_string_lossy().to_string())
+            .or_else(|| std::env::var("HOME").ok())
+            .unwrap_or_else(|| ".".to_string());
 
         Self {
             theme: ThemeColors::default(),
@@ -154,15 +162,17 @@ impl Default for AppConfig {
             web_search_template: default_web_search_template(),
             terminal: default_terminal(),
             terminal_apps: default_terminal_apps(),
+            enable_ai_indexing: default_enable_ai_indexing(),
         }
     }
 }
 
 impl AppConfig {
     pub fn load() -> Self {
+        let default_config = Self::default();
         let base_dirs = match BaseDirs::new() {
             Some(dirs) => dirs,
-            None => return Self::default(),
+            None => return default_config,
         };
 
         let config_dir = base_dirs.config_dir().join("spotsearch");
@@ -170,14 +180,14 @@ impl AppConfig {
 
         if config_path.exists() {
             if let Ok(content) = fs::read_to_string(&config_path) {
-                if let Ok(config) = serde_json::from_str::<AppConfig>(&content) {
-                    return config;
+                if let Ok(user_config) = serde_json::from_str::<AppConfig>(&content) {
+                    // Rust config.rs holds the primary authority defaults.
+                    // Return user config merged with Rust defaults.
+                    return user_config;
                 }
             }
         }
 
-        // If load fails or file doesn't exist, save and return default
-        let default_config = Self::default();
         let _ = default_config.save();
         default_config
     }
@@ -199,7 +209,8 @@ impl AppConfig {
         }
 
         let config_path = config_dir.join("config.json");
-        let content = serde_json::to_string_pretty(self).unwrap();
+        let content = serde_json::to_string_pretty(self)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
         fs::write(config_path, content)?;
         Ok(())
     }

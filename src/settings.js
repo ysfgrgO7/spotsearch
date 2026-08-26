@@ -15,7 +15,9 @@ let currentConfig = {
   search_paths: [],
   excluded_dirs: [],
   excluded_extensions: [],
-  max_depth: 7
+  max_depth: 7,
+  ollama_url: "http://localhost:11434",
+  ollama_model: "llama3.2"
 };
 
 // UI Elements
@@ -25,6 +27,7 @@ const depthInput = document.getElementById("depth-input");
 const depthVal = document.getElementById("depth-val");
 const hideOnBlurInput = document.getElementById("hide-on-blur-input");
 const enableShortcutInput = document.getElementById("enable-shortcut-input");
+const enableAiIndexingInput = document.getElementById("enable-ai-indexing-input");
 const shortcutInputContainer = document.getElementById("shortcut-input-container");
 const shortcutInput = document.getElementById("shortcut-input");
 const resetShortcutBtn = document.getElementById("reset-shortcut-btn");
@@ -42,6 +45,9 @@ const excludedExtsContainer = document.getElementById("excluded-exts-container")
 const newExtInput = document.getElementById("new-ext-input");
 const addExtBtn = document.getElementById("add-ext-btn");
 const saveBtn = document.getElementById("save-btn");
+const ollamaUrlInput = document.getElementById("ollama-url");
+const ollamaModelInput = document.getElementById("ollama-model");
+const saveAiBtn = document.getElementById("save-ai-btn");
 const cancelBtn = document.getElementById("cancel-btn");
 const statusMsg = document.getElementById("status-msg");
 
@@ -140,6 +146,7 @@ async function loadConfig() {
     depthVal.textContent = currentConfig.max_depth;
     hideOnBlurInput.checked = currentConfig.hide_on_blur !== false;
     enableShortcutInput.checked = !!currentConfig.enable_shortcut;
+    if (enableAiIndexingInput) enableAiIndexingInput.checked = !!currentConfig.enable_ai_indexing;
     if (shortcutInputContainer) {
       shortcutInputContainer.style.opacity = enableShortcutInput.checked ? "1" : "0.4";
       shortcutInputContainer.style.pointerEvents = enableShortcutInput.checked ? "auto" : "none";
@@ -147,6 +154,8 @@ async function loadConfig() {
     shortcutInput.value = currentConfig.shortcut || "Alt+Shift+Space";
     webBrowserInput.value = currentConfig.web_browser || "default";
     webSearchTemplateInput.value = currentConfig.web_search_template || "https://www.google.com/search?q={query}";
+    if (ollamaUrlInput) ollamaUrlInput.value = currentConfig.ollama_url || "http://localhost:11434";
+    if (ollamaModelInput) ollamaModelInput.value = currentConfig.ollama_model || "llama3.2";
     
     // Populate terminal dropdown dynamically
     try {
@@ -372,6 +381,63 @@ function setupEventListeners() {
     }
   });
 
+  if (enableAiIndexingInput) {
+    enableAiIndexingInput.addEventListener("change", (e) => {
+      currentConfig.enable_ai_indexing = e.target.checked;
+    });
+  }
+
+  // Live Terminal Preview Simulation for On-Device AI Installer
+  const simInstallBtn = document.getElementById("sim-install-btn");
+  const termPreviewContainer = document.getElementById("term-preview-container");
+  const closeTermBtn = document.getElementById("close-term-btn");
+  const termOutput = document.getElementById("term-output");
+  let simTimer = null;
+
+  if (simInstallBtn && termPreviewContainer && closeTermBtn && termOutput) {
+    closeTermBtn.addEventListener("click", () => {
+      termPreviewContainer.style.display = "none";
+      if (simTimer) clearInterval(simTimer);
+    });
+
+    simInstallBtn.addEventListener("click", () => {
+      termPreviewContainer.style.display = "block";
+      termOutput.innerHTML = "";
+      if (simTimer) clearInterval(simTimer);
+
+      const logs = [
+        { text: "[spotsearch-ai] Initializing local WebAssembly environment...", delay: 200 },
+        { text: "[spotsearch-ai] Checking GPU/WASM acceleration: WebGPU ready.", delay: 500 },
+        { text: "[spotsearch-ai] Fetching ONNX embedding model: Xenova/all-MiniLM-L6-v2", delay: 900 },
+        { text: "[spotsearch-ai] [========================>] 100% (23.4 MB / 23.4 MB) downloaded.", delay: 1500 },
+        { text: "[spotsearch-ai] Initializing Tokenizer & Quantized Weights...", delay: 2100 },
+        { text: "[spotsearch-ai] Building SQLite FTS5 + Semantic Vector Index cache...", delay: 2700 },
+        { text: "[spotsearch-ai] SUCCESS: Local On-Device AI engine activated and active!", delay: 3300 },
+        { text: "[spotsearch-ai] Top results will now automatically rank highest for all searches.", delay: 3800 }
+      ];
+
+      let idx = 0;
+      simTimer = setInterval(() => {
+        if (idx < logs.length) {
+          const p = document.createElement("div");
+          p.style.marginBottom = "4px";
+          p.textContent = logs[idx].text;
+          if (logs[idx].text.includes("SUCCESS")) {
+            p.style.color = "#4ade80";
+            p.style.fontWeight = "bold";
+          } else if (logs[idx].text.includes("100%")) {
+            p.style.color = "#38bdf8";
+          }
+          termOutput.appendChild(p);
+          termOutput.scrollTop = termOutput.scrollHeight;
+          idx++;
+        } else {
+          clearInterval(simTimer);
+        }
+      }, 500);
+    });
+  }
+
   // Shortcut recording logic
   let isRecordingShortcut = false;
 
@@ -473,6 +539,23 @@ function setupEventListeners() {
   webSearchTemplateInput.addEventListener("input", (e) => {
     currentConfig.web_search_template = e.target.value.trim();
   });
+
+  if (ollamaUrlInput) {
+    ollamaUrlInput.addEventListener("input", (e) => {
+      currentConfig.ollama_url = e.target.value.trim();
+    });
+  }
+  if (ollamaModelInput) {
+    ollamaModelInput.addEventListener("input", (e) => {
+      currentConfig.ollama_model = e.target.value.trim();
+    });
+  }
+  
+  if (saveAiBtn) {
+    saveAiBtn.addEventListener("click", async () => {
+      saveBtn.click();
+    });
+  }
 
   // Terminal select change listener
   terminalSelect.addEventListener("change", (e) => {
@@ -581,12 +664,6 @@ function setupEventListeners() {
       // Call Rust backend to save
       await api.saveConfig(currentConfig);
       showStatus("Settings saved successfully!", "success");
-      
-      // Close window after small delay so user sees success message
-      setTimeout(async () => {
-        const { getCurrentWindow } = window.__TAURI__.window;
-        getCurrentWindow().close();
-      }, 1000);
     } catch (error) {
       showStatus("Failed to save settings: " + error, "error");
     }

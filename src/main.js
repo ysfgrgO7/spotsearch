@@ -1,4 +1,70 @@
+
+
+
 import { api } from "./js/api.js";
+
+// Initialize Embedded AI Web Worker
+const aiWorker = new Worker(new URL('./js/ai-worker.bundle.js', import.meta.url), { type: 'module' });
+
+let semanticResolve = null;
+let semanticReject = null;
+
+aiWorker.addEventListener('message', (event) => {
+    const { type } = event.data;
+    
+let modelDownloads = {};
+
+    if (type === 'progress') {
+        const aiContent = document.getElementById("ai-content");
+        if (aiContent && isAiRunning) {
+            const data = event.data.data;
+            if (data.status === 'initiate') {
+                modelDownloads[data.file] = 0;
+            } else if (data.status === 'progress') {
+                modelDownloads[data.file] = data.progress;
+            } else if (data.status === 'done') {
+                modelDownloads[data.file] = 100;
+            } else if (data.status === 'ready') {
+                modelDownloads = {};
+            }
+
+            const files = Object.keys(modelDownloads);
+            if (files.length > 0) {
+                let totalProgress = 0;
+                files.forEach(f => { totalProgress += modelDownloads[f]; });
+                const avgProgress = totalProgress / files.length;
+                let currentFile = files.find(f => modelDownloads[f] < 100) || files[0];
+
+                aiContent.innerHTML = `
+                    <div class="ai-progress-ui" style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding: 20px; gap: 12px; margin-top: 10px;">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--accent-bar)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="spin-anim"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg>
+                        <div style="font-weight: 600; color: var(--text-color); font-size: 15px;">Initializing On-Device AI...</div>
+                        <div style="color: var(--text-dim); font-size: 13px; text-align: center;">Downloading missing models (first run only).<br>This happens entirely on your machine.</div>
+                        <div style="width: 100%; max-width: 300px; height: 6px; background: rgba(255,255,255,0.1); border-radius: 4px; overflow: hidden; margin-top: 8px;">
+                            <div style="width: ${avgProgress}%; height: 100%; background: var(--accent-bar); transition: width 0.2s ease;"></div>
+                        </div>
+                        <div style="color: var(--text-muted); font-size: 11px;">Downloading: ${currentFile} (${avgProgress.toFixed(0)}%)</div>
+                    </div>
+                `;
+            }
+        }
+    } else if (type === 'embed-complete') {
+        if (semanticResolve) semanticResolve(event.data.sortedIndices);
+        semanticResolve = null;
+    } else if (type === 'error') {
+        console.error("AI Worker Error:", event.data.error);
+        if (semanticReject) semanticReject(new Error(event.data.error));
+        if (generateErrorCallback) generateErrorCallback(new Error(event.data.error));
+    }
+});
+
+function calculateEmbeddings(query, results) {
+    return new Promise((resolve, reject) => {
+        semanticResolve = resolve;
+        semanticReject = reject;
+        aiWorker.postMessage({ type: 'embed', payload: { query, results } });
+    });
+}
 
 
 let inputEl;
@@ -108,7 +174,7 @@ window.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  document.addEventListener("keydown", (e) => {
+  document.addEventListener("keydown", async (e) => {
     if (e.key === "Escape") {
       e.preventDefault();
       api.hideWindow();
@@ -137,11 +203,50 @@ window.addEventListener("DOMContentLoaded", () => {
           hasAiResponded = false;
           const aiContent = document.getElementById("ai-content");
           aiContent.innerHTML = `<div style="text-align: center; margin-top: 20px; color: var(--accent-bar);">Thinking...</div>`;
-          api.askAi(aiQuery);
+          
+          let fileContext = "";
+          if (currentResults.length > 0) {
+             const selected = currentResults[selectedIndex];
+             if (!selected.is_app && !selected.is_calc && !selected.is_websearch && !selected.is_intent) {
+                 fileContext = await api.readFileContext(selected.path);
+             }
+          }
+          let combinedQuery = aiQuery;
+          if (fileContext) {
+              combinedQuery = `Context from selected file:\n${fileContext}\n\nUser Question: ${aiQuery}`;
+          }
+          api.askAi(combinedQuery);
         }
       } else {
         if (currentResults.length > 0) {
-          openResult(currentResults[selectedIndex]);
+          const selected = currentResults[selectedIndex];
+          if (e.altKey) {
+            // Alt+Enter: Copy target path/url or calculation value
+            const target = selected.path || selected.url || selected.value || selected.name;
+            if (target) {
+              await navigator.clipboard.writeText(target);
+              await api.hideWindow();
+            }
+          } else if (e.ctrlKey) {
+            // Ctrl+Enter: Open containing folder if path exists
+            if (selected.path) {
+              const parentDir = selected.path.substring(0, Math.max(selected.path.lastIndexOf('/'), selected.path.lastIndexOf('\\')));
+              if (parentDir) {
+                await api.openResult({ name: "Folder", path: parentDir, is_app: false });
+              }
+            } else {
+              openResult(selected);
+            }
+          } else if (selected.is_intent) {
+            await api.executeSystemIntent(selected.action);
+            inputEl.value = "";
+            currentResults = [];
+            updateVisibility("");
+            renderResults();
+            await api.hideWindow();
+          } else {
+            openResult(selected);
+          }
         }
       }
     }
@@ -150,6 +255,10 @@ window.addEventListener("DOMContentLoaded", () => {
   const settingsBtn = document.getElementById("settings-btn");
   if (settingsBtn) {
     settingsBtn.addEventListener("click", () => {
+      inputEl.value = "";
+      currentResults = [];
+      updateVisibility("");
+      renderResults();
       api.openSettings();
     });
   }
@@ -302,6 +411,40 @@ async function search(query) {
     renderResults();
     return;
   }
+  
+  if (query.startsWith("/")) {
+    const action = query.substring(1).trim().toLowerCase();
+    const systemIntents = [
+      "lock", "logout", "reboot", "restart", "shutdown", "poweroff", "sleep", "suspend",
+      "volume_up", "volume_down", "volume_mute", "mute",
+      "media_play_pause", "play_pause", "media_next", "next", "media_prev", "prev"
+    ];
+    if (systemIntents.includes(action)) {
+      currentResults = [{
+        name: `System Intent: ${action.replace('_', ' ').toUpperCase()}`,
+        subtitle: `Press Enter to execute OS-level system action (${action})`,
+        is_intent: true,
+        action: action
+      }];
+      selectedIndex = 0;
+      updateVisibility(query);
+      renderResults();
+      return;
+    }
+  }
+
+  // Semantic Reranking
+  let isSemantic = query.startsWith("?");
+  if (isSemantic) {
+    query = query.substring(1).trim();
+    if (!query) {
+      currentResults = [];
+      selectedIndex = 0;
+      updateVisibility("");
+      renderResults();
+      return;
+    }
+  }
 
   // Increment sequential query ID to discard stale results
   const mySearchId = ++searchId;
@@ -324,7 +467,28 @@ async function search(query) {
         currentResults.unshift(calcItem);
       }
       
+
+      if (isSemantic && currentResults.length > 0) {
+        try {
+          // Tell UI we are reranking
+          updateVisibility(query);
+          
+          const sortedIndices = await calculateEmbeddings(query, currentResults);
+          
+          // Reorder the currentResults array based on the indices
+          const newResults = [];
+          for (let i = 0; i < sortedIndices.length; i++) {
+              newResults.push(currentResults[sortedIndices[i]]);
+          }
+          currentResults = newResults;
+          
+        } catch(e) {
+          console.error("Semantic search failed", e);
+        }
+      }
+      
       selectedIndex = 0;
+
       renderResults();
     }
   } catch (error) {
@@ -376,70 +540,50 @@ function renderResults() {
 
   let flatIndex = 0;
 
-  // --- Calculator section ---
-  if (calcs.length > 0) {
-    const header = document.createElement("div");
-    header.className = "section-header";
-    header.textContent = "Calculator";
-    resultsEl.appendChild(header);
+  // Determine category groupings
+  const categories = {
+    intents: { name: "System Actions", items: currentResults.filter(r => r.is_intent) },
+    calcs: { name: "Calculator", items: currentResults.filter(r => r.is_calc) },
+    apps: { name: "Applications", items: currentResults.filter(r => r.is_app) },
+    settings: { name: "Settings", items: currentResults.filter(r => r.is_settings) },
+    websearches: { name: "Web Search", items: currentResults.filter(r => r.is_websearch) },
+    files: { name: "Files", items: currentResults.filter(r => !r.is_app && !r.is_calc && !r.is_websearch && !r.is_settings && !r.is_intent) }
+  };
 
-    calcs.forEach((result) => {
-      const itemIndex = flatIndex++;
-      resultsEl.appendChild(createResultItem(result, itemIndex));
-    });
-  }
+  // Helper to determine category key for a result item
+  const getCategoryKey = (r) => {
+    if (r.is_intent) return 'intents';
+    if (r.is_calc) return 'calcs';
+    if (r.is_app) return 'apps';
+    if (r.is_settings) return 'settings';
+    if (r.is_websearch) return 'websearches';
+    return 'files';
+  };
 
-  // --- Applications section ---
-  if (apps.length > 0) {
-    const header = document.createElement("div");
-    header.className = "section-header";
-    header.textContent = "Applications";
-    resultsEl.appendChild(header);
+  // Determine rendering order based on the appearance order in currentResults
+  const categoryOrder = [];
+  currentResults.forEach(r => {
+    const key = getCategoryKey(r);
+    if (!categoryOrder.includes(key)) {
+      categoryOrder.push(key);
+    }
+  });
 
-    apps.forEach((result) => {
-      const itemIndex = flatIndex++;
-      resultsEl.appendChild(createResultItem(result, itemIndex));
-    });
-  }
+  // Render categories in dynamic top-result order
+  categoryOrder.forEach(key => {
+    const cat = categories[key];
+    if (cat && cat.items.length > 0) {
+      const header = document.createElement("div");
+      header.className = "section-header";
+      header.textContent = cat.name;
+      resultsEl.appendChild(header);
 
-  // --- Settings section ---
-  if (settings.length > 0) {
-    const header = document.createElement("div");
-    header.className = "section-header";
-    header.textContent = "Settings";
-    resultsEl.appendChild(header);
-
-    settings.forEach((result) => {
-      const itemIndex = flatIndex++;
-      resultsEl.appendChild(createResultItem(result, itemIndex));
-    });
-  }
-
-  // --- Web Search section ---
-  if (websearches.length > 0) {
-    const header = document.createElement("div");
-    header.className = "section-header";
-    header.textContent = "Web Search";
-    resultsEl.appendChild(header);
-
-    websearches.forEach((result) => {
-      const itemIndex = flatIndex++;
-      resultsEl.appendChild(createResultItem(result, itemIndex));
-    });
-  }
-
-  // --- Files section ---
-  if (files.length > 0) {
-    const header = document.createElement("div");
-    header.className = "section-header";
-    header.textContent = "Files";
-    resultsEl.appendChild(header);
-
-    files.forEach((result) => {
-      const itemIndex = flatIndex++;
-      resultsEl.appendChild(createResultItem(result, itemIndex));
-    });
-  }
+      cat.items.forEach(result => {
+        const itemIndex = flatIndex++;
+        resultsEl.appendChild(createResultItem(result, itemIndex));
+      });
+    }
+  });
 
   // Setup initial selection & sliding backdrop positions
   updateSelection();
@@ -448,6 +592,7 @@ function renderResults() {
 function createResultItem(result, idx) {
   const item = document.createElement("div");
   item.className = "result-item";
+  if (result.is_calc) item.classList.add("result-item-calc");
   item.dataset.index = idx;
 
   // Icon
@@ -608,10 +753,10 @@ function applyTheme(colors) {
     root.style.setProperty('--radius', `${colors.border_radius}px`);
   }
   
-  let bgColor = colors.bg_color || '#2b2b2b';
+  let bgColor = colors.bg_color || '#121420';
   if (colors.backdrop_blur !== undefined) {
     if (colors.backdrop_blur > 0) {
-      bgColor = hexToRgba(bgColor, 0.75);
+      bgColor = hexToRgba(bgColor, 0.92);
     }
     root.style.setProperty('--backdrop-blur', `${colors.backdrop_blur}px`);
   }

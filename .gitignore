@@ -28,3 +28,18 @@ src-tauri/target/
 src-tauri/test_*
 test_output.txt
 
+# Python & Environment
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Downloaded AI Models and WASM binaries (fetched via download_models.py / build)
+src/models/
+src/wasm/
+
+# Reference repositories
+krunner/
+
