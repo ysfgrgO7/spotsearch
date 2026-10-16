@@ -1,8 +1,37 @@
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Mutex;
 
-/// Direct Win32 Icon Extraction from .lnk / .exe / files
+static ICON_CACHE: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
+
+/// Direct Win32 Icon Extraction from .lnk / .exe / files with caching
 #[cfg(target_os = "windows")]
 pub fn extract_icon_as_data_uri(path: &Path) -> Option<String> {
+    let path_str = path.to_string_lossy().to_string();
+
+    // Check cache first
+    {
+        let mut cache_guard = ICON_CACHE.lock().unwrap();
+        let cache = cache_guard.get_or_insert_with(HashMap::new);
+        if let Some(cached) = cache.get(&path_str) {
+            return cached.clone();
+        }
+    }
+
+    let result = extract_icon_as_data_uri_impl(path);
+
+    // Save into cache
+    {
+        let mut cache_guard = ICON_CACHE.lock().unwrap();
+        let cache = cache_guard.get_or_insert_with(HashMap::new);
+        cache.insert(path_str, result.clone());
+    }
+
+    result
+}
+
+#[cfg(target_os = "windows")]
+fn extract_icon_as_data_uri_impl(path: &Path) -> Option<String> {
     use base64::Engine;
     use std::os::windows::ffi::OsStrExt;
     use windows::core::PCWSTR;
@@ -10,6 +39,7 @@ pub fn extract_icon_as_data_uri(path: &Path) -> Option<String> {
         CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
         BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HDC,
     };
+    use windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
     use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
     use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO};
 
@@ -18,7 +48,7 @@ pub fn extract_icon_as_data_uri(path: &Path) -> Option<String> {
     let res = unsafe {
         SHGetFileInfoW(
             PCWSTR(wide.as_ptr()),
-            0,
+            FILE_FLAGS_AND_ATTRIBUTES(0),
             Some(&mut shfi as *mut _ as *mut _),
             std::mem::size_of::<SHFILEINFOW>() as u32,
             SHGFI_ICON | SHGFI_LARGEICON,
@@ -46,7 +76,7 @@ pub fn extract_icon_as_data_uri(path: &Path) -> Option<String> {
     if hbm_color.is_invalid() {
         unsafe {
             if !hbm_mask.is_invalid() {
-                let _ = DeleteObject(hbm_mask.into());
+                let _ = DeleteObject(hbm_mask);
             }
             let _ = DestroyIcon(hicon);
         }
@@ -56,7 +86,7 @@ pub fn extract_icon_as_data_uri(path: &Path) -> Option<String> {
     let mut bmp = BITMAP::default();
     let got_obj = unsafe {
         GetObjectW(
-            hbm_color.into(),
+            hbm_color,
             std::mem::size_of::<BITMAP>() as i32,
             Some(&mut bmp as *mut _ as *mut _),
         )
@@ -64,9 +94,9 @@ pub fn extract_icon_as_data_uri(path: &Path) -> Option<String> {
 
     if got_obj == 0 {
         unsafe {
-            let _ = DeleteObject(hbm_color.into());
+            let _ = DeleteObject(hbm_color);
             if !hbm_mask.is_invalid() {
-                let _ = DeleteObject(hbm_mask.into());
+                let _ = DeleteObject(hbm_mask);
             }
             let _ = DestroyIcon(hicon);
         }
@@ -79,9 +109,9 @@ pub fn extract_icon_as_data_uri(path: &Path) -> Option<String> {
 
     if width <= 0 || abs_height <= 0 {
         unsafe {
-            let _ = DeleteObject(hbm_color.into());
+            let _ = DeleteObject(hbm_color);
             if !hbm_mask.is_invalid() {
-                let _ = DeleteObject(hbm_mask.into());
+                let _ = DeleteObject(hbm_mask);
             }
             let _ = DestroyIcon(hicon);
         }
@@ -116,9 +146,9 @@ pub fn extract_icon_as_data_uri(path: &Path) -> Option<String> {
             DIB_RGB_COLORS,
         );
         let _ = DeleteDC(hdc);
-        let _ = DeleteObject(hbm_color.into());
+        let _ = DeleteObject(hbm_color);
         if !hbm_mask.is_invalid() {
-            let _ = DeleteObject(hbm_mask.into());
+            let _ = DeleteObject(hbm_mask);
         }
         let _ = DestroyIcon(hicon);
     }

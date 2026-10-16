@@ -80,6 +80,22 @@ The compiled binary will be available at `src-tauri\target\release\spotsearch.ex
 
 ---
 
+### 🗑️ Uninstallation
+
+#### Linux
+```bash
+bash uninstall.sh
+```
+
+#### Windows
+```powershell
+.\uninstall.ps1
+# Or to completely wipe user configuration and search index cache:
+.\uninstall.ps1 -Purge
+```
+
+---
+
 ## 🛠️ System Prerequisites & Dependencies
 
 ### Prerequisites for Building

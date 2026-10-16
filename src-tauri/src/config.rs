@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
 pub struct ThemeColors {
     pub bg_color: String,
     pub text_color: String,
@@ -12,19 +13,21 @@ pub struct ThemeColors {
     pub glow_color: String,
     pub border_radius: u32,
     pub backdrop_blur: u32,
+    pub transparency: u32,
 }
 
 impl Default for ThemeColors {
     fn default() -> Self {
         Self {
-            bg_color: "#2b2b2b".to_string(),
-            text_color: "#f4f4f5".to_string(),
-            text_dim: "#a1a1aa".to_string(),
-            accent_bg: "rgba(139, 92, 246, 0.15)".to_string(),
-            accent_bar: "#8560f6".to_string(),
-            glow_color: "rgba(139, 92, 246, 0.12)".to_string(),
-            border_radius: 28,
-            backdrop_blur: 0,
+            bg_color: "#181a24".to_string(),
+            text_color: "#f8fafc".to_string(),
+            text_dim: "#94a3b8".to_string(),
+            accent_bg: "rgba(99, 102, 241, 0.16)".to_string(),
+            accent_bar: "#6366f1".to_string(),
+            glow_color: "rgba(99, 102, 241, 0.25)".to_string(),
+            border_radius: 14,
+            backdrop_blur: 20,
+            transparency: 15,
         }
     }
 }
@@ -71,6 +74,7 @@ fn default_enable_ai_indexing() -> bool {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
 pub struct AppConfig {
     pub theme: ThemeColors,
     pub search_paths: Vec<String>,
@@ -106,6 +110,15 @@ impl Default for AppConfig {
             theme: ThemeColors::default(),
             search_paths: vec![home_dir],
             excluded_dirs: vec![
+                "AppData",
+                "Application Data",
+                "Local Settings",
+                "$Recycle.Bin",
+                "$RECYCLE.BIN",
+                "System Volume Information",
+                "Searches",
+                "Tracing",
+                "ProgramData",
                 "node_modules",
                 ".git",
                 ".cache",

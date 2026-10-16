@@ -103,7 +103,11 @@ fn open_url(url: &str, browser: &str) -> Result<(), std::io::Error> {
     if browser == "default" || browser.trim().is_empty() {
         #[cfg(target_os = "windows")]
         {
-            Command::new("cmd").args(["/C", "start", "", url]).spawn()?;
+            use std::os::windows::process::CommandExt;
+            Command::new("cmd")
+                .args(["/C", "start", "", url])
+                .creation_flags(crate::commands::CREATE_NO_WINDOW)
+                .spawn()?;
         }
         #[cfg(not(target_os = "windows"))]
         {
@@ -275,7 +279,7 @@ pub fn search(
 
     // --- App results ---
     let apps_list = apps::get_apps();
-    for app in apps_list {
+    for app in apps_list.iter() {
         let app_name = &app.name_lower;
         let app_exec = &app.exec_lower;
         let app_file = &app.desktop_file_lower;
@@ -359,9 +363,9 @@ pub fn search(
             match_score += (coverage_ratio * 2000.0) as i32;
 
             let sr = SearchResult {
-                name: app.name,
+                name: app.name.clone(),
                 path: None,
-                icon_data: app.icon_data,
+                icon_data: app.icon_data.clone(),
                 is_app: true,
                 exec: Some(app.exec.clone()),
                 subtitle: app.generic_name.clone().or(app.categories.clone()),
@@ -574,7 +578,10 @@ pub fn open_result(
 
     let config = config_state.lock().unwrap().clone();
     if result.is_settings.unwrap_or(false) {
-        crate::commands::settings::open_settings(app.clone());
+        let app_clone = app.clone();
+        tauri::async_runtime::spawn(async move {
+            crate::commands::settings::open_settings(app_clone).await;
+        });
     } else if result.is_websearch.unwrap_or(false) {
         if let Some(url) = result.url {
             let _ = open_url(&url, &config.web_browser);
@@ -591,7 +598,11 @@ pub fn open_result(
             } else {
                 #[cfg(target_os = "windows")]
                 {
-                    let _ = Command::new("cmd").args(["/C", "start", "", &exec]).spawn();
+                    use std::os::windows::process::CommandExt;
+                    let _ = Command::new("cmd")
+                        .args(["/C", "start", "", &exec])
+                        .creation_flags(crate::commands::CREATE_NO_WINDOW)
+                        .spawn();
                 }
                 #[cfg(not(target_os = "windows"))]
                 {
@@ -605,7 +616,11 @@ pub fn open_result(
         if let Some(path) = result.path {
             #[cfg(target_os = "windows")]
             {
-                let _ = Command::new("cmd").args(["/C", "start", "", &path]).spawn();
+                use std::os::windows::process::CommandExt;
+                let _ = Command::new("cmd")
+                    .args(["/C", "start", "", &path])
+                    .creation_flags(crate::commands::CREATE_NO_WINDOW)
+                    .spawn();
             }
             #[cfg(not(target_os = "windows"))]
             {
@@ -627,14 +642,14 @@ pub fn ask_ai(app: AppHandle, query: String) {
     thread::spawn(move || {
         let meta_prompt = "You are a fast, small, and accurate assistant. Please provide concise and direct answers without extra fluff. ";
         let full_query = format!("{}{}", meta_prompt, query);
-        let mut child = match Command::new("agy")
-            
-            
-            .arg("--print")
-            .arg(&full_query)
-            .stdout(Stdio::piped())
-            .spawn()
+        let mut cmd = Command::new("agy");
+        cmd.arg("--print").arg(&full_query).stdout(Stdio::piped());
+        #[cfg(target_os = "windows")]
         {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(crate::commands::CREATE_NO_WINDOW);
+        }
+        let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(e) => {
                 let _ = app_clone.emit("ai-error", e.to_string());
@@ -659,11 +674,22 @@ pub fn ask_ai(app: AppHandle, query: String) {
 }
 
 #[command]
-pub fn check_agy_status() -> bool {
-    match Command::new("agy").arg("--help").output() {
-        Ok(output) => output.status.success(),
-        Err(_) => false,
-    }
+pub async fn check_agy_status() -> bool {
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut cmd = Command::new("agy");
+        cmd.arg("--help");
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(crate::commands::CREATE_NO_WINDOW);
+        }
+        match cmd.output() {
+            Ok(output) => output.status.success(),
+            Err(_) => false,
+        }
+    })
+    .await
+    .unwrap_or(false)
 }
 
 #[cfg(test)]

@@ -85,14 +85,10 @@ impl Indexer {
         // Enable WAL mode so reads and writes can happen concurrently
         conn.pragma_update(None, "journal_mode", "WAL")?;
 
-        // Recreate the FTS5 table with KRunner-style tokenization.
+        // Ensure the FTS5 table exists with KRunner-style tokenization.
         // We use unicode61 tokenizer with separators configured for path delimiters
         // and common programming characters, plus a name_tokens column that stores
         // pre-split camelCase/kebab-case tokens for word-boundary matching.
-        // We drop and recreate to ensure the schema matches exactly.
-        if let Err(e) = conn.execute("DROP TABLE IF EXISTS files", []) {
-            eprintln!("[SpotSearch] Warning: failed to drop table files: {}", e);
-        }
         conn.execute(
             "CREATE VIRTUAL TABLE IF NOT EXISTS files USING fts5(
                 name,
@@ -171,6 +167,28 @@ impl Indexer {
         self.build_index_with_config(&config);
     }
 
+    /// Skips full disk re-indexing if the database already contains files,
+    /// ensuring near-instant startup and zero idle background CPU/disk usage.
+    pub fn build_index_if_needed(&self, config: &crate::config::AppConfig) {
+        let has_files = match Connection::open(&self.db_path) {
+            Ok(conn) => {
+                let res: rusqlite::Result<i64> =
+                    conn.query_row("SELECT count(*) FROM files LIMIT 1", [], |r| r.get(0));
+                match res {
+                    Ok(count) => count > 0,
+                    Err(_) => false,
+                }
+            }
+            Err(_) => false,
+        };
+
+        if !has_files {
+            self.build_index_with_config(config);
+        } else {
+            eprintln!("[SpotSearch] Database already contains indexed files. Skipping startup crawl for 0% idle CPU.");
+        }
+    }
+
     pub fn build_index_with_config(&self, config: &crate::config::AppConfig) {
         let mut write_conn = match Connection::open(&self.db_path) {
             Ok(c) => c,
@@ -234,7 +252,10 @@ impl Indexer {
                         if file_name.starts_with('.') {
                             return false;
                         }
-                        !config.excluded_dirs.iter().any(|d| d == file_name.as_ref())
+                        !config
+                            .excluded_dirs
+                            .iter()
+                            .any(|d| d.eq_ignore_ascii_case(file_name.as_ref()))
                     })
                 {
                     if let Ok(entry) = entry {
@@ -246,7 +267,7 @@ impl Indexer {
                             if config
                                 .excluded_extensions
                                 .iter()
-                                .any(|ex| ex == ext.as_ref())
+                                .any(|ex| ex.eq_ignore_ascii_case(ext.as_ref()))
                             {
                                 continue;
                             }

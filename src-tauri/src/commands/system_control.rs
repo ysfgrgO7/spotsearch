@@ -136,13 +136,17 @@ fn suspend_system() -> SystemActionResult {
 fn change_volume(percent_delta: i32) -> SystemActionResult {
     #[cfg(target_os = "windows")]
     {
-        // On Windows without extra DLLs, use nvcmd or powershell
-        let sign = if percent_delta > 0 { "+" } else { "" };
+        use std::os::windows::process::CommandExt;
+        let key_code = if percent_delta > 0 { 175 } else { 174 };
         let script = format!(
-            "$wsh = New-Object -ComObject WScript.Shell; 1..{} | % {{ $wsh.SendKeys([char]175) }}",
-            percent_delta.abs() / 2
+            "$wsh = New-Object -ComObject WScript.Shell; 1..{} | % {{ $wsh.SendKeys([char]{}) }}",
+            (percent_delta.abs() / 2).max(1),
+            key_code
         );
-        let res = Command::new("powershell").args(["-Command", &script]).spawn();
+        let res = Command::new("powershell")
+            .args(["-Command", &script])
+            .creation_flags(crate::commands::CREATE_NO_WINDOW)
+            .spawn();
         return handle_result(res, "Adjusted volume");
     }
 
@@ -186,8 +190,12 @@ fn change_volume(percent_delta: i32) -> SystemActionResult {
 fn toggle_mute() -> SystemActionResult {
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
         let script = "$wsh = New-Object -ComObject WScript.Shell; $wsh.SendKeys([char]173)";
-        let res = Command::new("powershell").args(["-Command", script]).spawn();
+        let res = Command::new("powershell")
+            .args(["-Command", script])
+            .creation_flags(crate::commands::CREATE_NO_WINDOW)
+            .spawn();
         return handle_result(res, "Toggled audio mute");
     }
 
@@ -217,6 +225,7 @@ fn toggle_mute() -> SystemActionResult {
 fn media_control(action: &str) -> SystemActionResult {
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
         let key_code = match action {
             "play-pause" => 179,
             "next" => 176,
@@ -224,7 +233,10 @@ fn media_control(action: &str) -> SystemActionResult {
             _ => 179,
         };
         let script = format!("$wsh = New-Object -ComObject WScript.Shell; $wsh.SendKeys([char]{})", key_code);
-        let res = Command::new("powershell").args(["-Command", &script]).spawn();
+        let res = Command::new("powershell")
+            .args(["-Command", &script])
+            .creation_flags(crate::commands::CREATE_NO_WINDOW)
+            .spawn();
         return handle_result(res, &format!("Media action: {}", action));
     }
 

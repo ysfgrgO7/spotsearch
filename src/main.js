@@ -1,95 +1,145 @@
-
-
-
 import { api } from "./js/api.js";
 
-// Initialize Embedded AI Web Worker
-const aiWorker = new Worker(new URL('./js/ai-worker.bundle.js', import.meta.url), { type: 'module' });
-
+// Lazy-Loaded Embedded AI Web Worker
+let aiWorker = null;
 let semanticResolve = null;
 let semanticReject = null;
+let appConfig = {
+  enable_ai_indexing: true,
+  theme: {},
+};
 
-aiWorker.addEventListener('message', (event) => {
-    const { type } = event.data;
-    
-let modelDownloads = {};
+const COLLAPSED_HEIGHT = 60;
+const MAX_RESULTS_HEIGHT = 430;
+const AI_PANEL_HEIGHT = 420;
 
-    if (type === 'progress') {
+const SYSTEM_COMMANDS = [
+  { action: "lock", title: "Lock Screen", desc: "Lock current user session immediately" },
+  { action: "sleep", title: "Sleep / Suspend", desc: "Put the computer into low-power sleep state" },
+  { action: "mute", title: "Toggle Audio Mute", desc: "Mute or unmute system audio output" },
+  { action: "volume_up", title: "Volume Up (+5%)", desc: "Increase system master volume" },
+  { action: "volume_down", title: "Volume Down (-5%)", desc: "Decrease system master volume" },
+  { action: "play_pause", title: "Play / Pause Media", desc: "Toggle media playback on active player" },
+  { action: "next", title: "Next Track", desc: "Skip to the next media track" },
+  { action: "prev", title: "Previous Track", desc: "Return to the previous media track" },
+  { action: "reboot", title: "Restart Computer", desc: "Reboot the operating system" },
+  { action: "shutdown", title: "Shut Down Computer", desc: "Power off the computer safely" },
+  { action: "logout", title: "Log Out Session", desc: "Sign out of the current desktop session" },
+];
+
+function getAiWorker() {
+  if (!aiWorker) {
+    aiWorker = new Worker(new URL("./js/ai-worker.bundle.js", import.meta.url), { type: "module" });
+    let modelDownloads = {};
+    aiWorker.addEventListener("message", (event) => {
+      const { type } = event.data;
+
+      if (type === "progress") {
         const aiContent = document.getElementById("ai-content");
         if (aiContent && isAiRunning) {
-            const data = event.data.data;
-            if (data.status === 'initiate') {
-                modelDownloads[data.file] = 0;
-            } else if (data.status === 'progress') {
-                modelDownloads[data.file] = data.progress;
-            } else if (data.status === 'done') {
-                modelDownloads[data.file] = 100;
-            } else if (data.status === 'ready') {
-                modelDownloads = {};
-            }
+          const data = event.data.data;
+          if (data.status === "initiate") {
+            modelDownloads[data.file] = 0;
+          } else if (data.status === "progress") {
+            modelDownloads[data.file] = data.progress;
+          } else if (data.status === "done") {
+            modelDownloads[data.file] = 100;
+          } else if (data.status === "ready") {
+            modelDownloads = {};
+          }
 
-            const files = Object.keys(modelDownloads);
-            if (files.length > 0) {
-                let totalProgress = 0;
-                files.forEach(f => { totalProgress += modelDownloads[f]; });
-                const avgProgress = totalProgress / files.length;
-                let currentFile = files.find(f => modelDownloads[f] < 100) || files[0];
+          const files = Object.keys(modelDownloads);
+          if (files.length > 0) {
+            let totalProgress = 0;
+            files.forEach((f) => {
+              totalProgress += modelDownloads[f];
+            });
+            const avgProgress = totalProgress / files.length;
+            let currentFile = files.find((f) => modelDownloads[f] < 100) || files[0];
 
-                aiContent.innerHTML = `
-                    <div class="ai-progress-ui" style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding: 20px; gap: 12px; margin-top: 10px;">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--accent-bar)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="spin-anim"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg>
-                        <div style="font-weight: 600; color: var(--text-color); font-size: 15px;">Initializing On-Device AI...</div>
-                        <div style="color: var(--text-dim); font-size: 13px; text-align: center;">Downloading missing models (first run only).<br>This happens entirely on your machine.</div>
-                        <div style="width: 100%; max-width: 300px; height: 6px; background: rgba(255,255,255,0.1); border-radius: 4px; overflow: hidden; margin-top: 8px;">
-                            <div style="width: ${avgProgress}%; height: 100%; background: var(--accent-bar); transition: width 0.2s ease;"></div>
-                        </div>
-                        <div style="color: var(--text-muted); font-size: 11px;">Downloading: ${currentFile} (${avgProgress.toFixed(0)}%)</div>
-                    </div>
-                `;
-            }
+            aiContent.innerHTML = `
+              <div class="ai-progress-ui" style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding: 20px; gap: 12px; margin-top: 10px;">
+                <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--accent-bar)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="spin-anim"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg>
+                <div style="font-weight: 600; color: var(--text-color); font-size: 14px;">Initializing On-Device AI...</div>
+                <div style="color: var(--text-dim); font-size: 12.5px; text-align: center;">Downloading local embedding weights (first run only).</div>
+                <div style="width: 100%; max-width: 280px; height: 6px; background: rgba(255,255,255,0.1); border-radius: 4px; overflow: hidden; margin-top: 6px;">
+                  <div style="width: ${avgProgress}%; height: 100%; background: var(--accent-bar); transition: width 0.2s ease;"></div>
+                </div>
+                <div style="color: var(--text-dim); font-size: 11px;">${currentFile} (${avgProgress.toFixed(0)}%)</div>
+              </div>
+            `;
+          }
         }
-    } else if (type === 'embed-complete') {
+      } else if (type === "embed-complete") {
         if (semanticResolve) semanticResolve(event.data.sortedIndices);
         semanticResolve = null;
-    } else if (type === 'error') {
+      } else if (type === "error") {
         console.error("AI Worker Error:", event.data.error);
         if (semanticReject) semanticReject(new Error(event.data.error));
-        if (generateErrorCallback) generateErrorCallback(new Error(event.data.error));
-    }
-});
-
-function calculateEmbeddings(query, results) {
-    return new Promise((resolve, reject) => {
-        semanticResolve = resolve;
-        semanticReject = reject;
-        aiWorker.postMessage({ type: 'embed', payload: { query, results } });
+      }
     });
+  }
+  return aiWorker;
 }
 
+function calculateEmbeddings(query, results) {
+  return new Promise((resolve, reject) => {
+    semanticResolve = resolve;
+    semanticReject = reject;
+    getAiWorker().postMessage({ type: "embed", payload: { query, results } });
+  });
+}
 
 let inputEl;
 let resultsEl;
+let clearBtn;
+let modeBadgeEl;
+let resultsCountEl;
 let selectedIndex = 0;
 let currentResults = [];
 let searchId = 0;
+let isAiRunning = false;
+let hasAiResponded = false;
+
+function updateModeBadge(rawQuery) {
+  if (!modeBadgeEl) return;
+  if (rawQuery.startsWith(">")) {
+    modeBadgeEl.textContent = "AI";
+    modeBadgeEl.style.display = "inline-flex";
+  } else if (rawQuery.startsWith("?")) {
+    modeBadgeEl.textContent = "Semantic";
+    modeBadgeEl.style.display = "inline-flex";
+  } else if (rawQuery.startsWith("/")) {
+    modeBadgeEl.textContent = "Actions";
+    modeBadgeEl.style.display = "inline-flex";
+  } else {
+    modeBadgeEl.style.display = "none";
+  }
+
+  if (clearBtn) {
+    clearBtn.style.display = rawQuery.length > 0 ? "flex" : "none";
+  }
+}
 
 function updateVisibility(query) {
   const container = document.getElementById("app");
   container.classList.remove("show-results", "show-ai");
   document.getElementById("results-container").style.display = "none";
   document.getElementById("ai-container").style.display = "none";
+  updateModeBadge(query || "");
 
   if (query && query.trim()) {
     if (query.startsWith(">")) {
       container.classList.add("show-ai");
       document.getElementById("ai-container").style.display = "flex";
-      
+      api.setWindowHeight(AI_PANEL_HEIGHT);
+
       const aiQuery = query.substring(1).trim();
       const aiContent = document.getElementById("ai-content");
       if (aiQuery === "") {
-        aiContent.innerHTML = `<div class="ai-welcome">Press Enter to ask SpotSearch AI...</div>`;
+        aiContent.innerHTML = `<div class="ai-welcome">Type a prompt after <strong>&gt;</strong> and press Enter to ask SpotSearch AI.</div>`;
       } else if (!isAiRunning && !hasAiResponded) {
-        aiContent.innerHTML = `<div class="ai-welcome">Ready to ask: "${aiQuery}"<br><br><span style="font-size:12px; opacity: 0.6;">Press Enter to send</span></div>`;
+        aiContent.innerHTML = `<div class="ai-welcome">Ready to ask: <strong>"${escapeHtml(aiQuery)}"</strong><br><br><span style="font-size:12px; opacity: 0.75;">Press Enter to send</span></div>`;
       }
     } else {
       container.classList.add("show-results");
@@ -100,33 +150,96 @@ function updateVisibility(query) {
   } else {
     isAiRunning = false;
     hasAiResponded = false;
+    api.setWindowHeight(COLLAPSED_HEIGHT);
   }
 }
 
-let isAiRunning = false;
-let hasAiResponded = false;
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function adjustResultsWindowHeight() {
+  const container = document.getElementById("app");
+  if (!container.classList.contains("show-results")) return;
+
+  if (currentResults.length === 0) {
+    api.setWindowHeight(175);
+    return;
+  }
+
+  // Calculate ideal height based on items + section headers + header (58) + footer (34)
+  const sections = resultsEl.querySelectorAll(".section-header").length;
+  const itemsHeight = currentResults.length * 48 + sections * 26 + 16;
+  const targetHeight = Math.min(MAX_RESULTS_HEIGHT, Math.max(150, 58 + 34 + itemsHeight));
+  api.setWindowHeight(targetHeight);
+}
 
 window.addEventListener("DOMContentLoaded", () => {
   inputEl = document.getElementById("search-input");
   resultsEl = document.getElementById("results");
+  clearBtn = document.getElementById("clear-btn");
+  modeBadgeEl = document.getElementById("mode-badge");
+  resultsCountEl = document.getElementById("results-count");
 
   inputEl.focus();
+  api.setWindowHeight(COLLAPSED_HEIGHT);
 
-  // Load custom theme
-  api.getConfig()
+  // Load initial desktop backdrop snapshot (Windows)
+  api
+    .getDesktopBackdrop?.()
+    ?.then((uri) => {
+      if (uri) setDesktopBackdropUri(uri);
+    })
+    ?.catch(() => {});
+
+  api.listen("desktop-backdrop", (event) => {
+    if (event.payload) {
+      setDesktopBackdropUri(event.payload);
+    }
+  });
+
+  // Load initial configuration and theme
+  api
+    .getConfig()
     .then((config) => {
-      if (config && config.theme) {
-        applyTheme(config.theme);
+      if (config) {
+        appConfig = config;
+        if (config.theme) {
+          applyTheme(config.theme);
+        }
       }
     })
     .catch((err) => {
-      console.error("Failed to load custom theme:", err);
+      console.error("Failed to load config:", err);
     });
 
   // Listen for live theme updates from settings
   api.listen("theme-changed", (event) => {
     if (event.payload) {
+      appConfig.theme = event.payload;
       applyTheme(event.payload);
+    }
+  });
+
+  // Listen for full config updates from settings save
+  api.listen("config-updated", (event) => {
+    if (event.payload) {
+      appConfig = event.payload;
+      if (event.payload.theme) {
+        applyTheme(event.payload.theme);
+      }
+    }
+  });
+
+  // Listen for window-shown event from backend toggle
+  api.listen("window-shown", () => {
+    if (inputEl) {
+      inputEl.focus();
+      inputEl.select();
     }
   });
 
@@ -137,13 +250,10 @@ window.addEventListener("DOMContentLoaded", () => {
       aiContent.innerHTML = "";
       hasAiResponded = true;
     }
-    
-    // Create a text node to safely append HTML-escaped text
+
     const span = document.createElement("span");
     span.textContent = event.payload;
     aiContent.appendChild(span);
-    
-    // Auto scroll to bottom
     aiContent.scrollTop = aiContent.scrollHeight;
   });
 
@@ -153,44 +263,62 @@ window.addEventListener("DOMContentLoaded", () => {
 
   api.listen("ai-error", (event) => {
     const aiContent = document.getElementById("ai-content");
-    aiContent.innerHTML = `<div style="color: var(--danger);">${event.payload}</div>`;
+    aiContent.innerHTML = `<div style="color: #ef4444;">${escapeHtml(event.payload)}</div>`;
     isAiRunning = false;
   });
+
+  if (clearBtn) {
+    clearBtn.addEventListener("click", () => {
+      inputEl.value = "";
+      currentResults = [];
+      selectedIndex = 0;
+      updateVisibility("");
+      renderResults();
+      inputEl.focus();
+    });
+  }
 
   let debounceTimer;
   inputEl.addEventListener("input", (e) => {
     const val = e.target.value;
-    // reset AI state if they change the prompt (unless it's currently streaming)
     if (val.startsWith(">") && !isAiRunning) {
       hasAiResponded = false;
     }
     updateVisibility(val);
     clearTimeout(debounceTimer);
-    
+
     if (!val.startsWith(">")) {
       debounceTimer = setTimeout(() => {
         search(val);
-      }, 15); // Ultra-responsive 15ms debounce
+      }, 35);
     }
   });
 
   document.addEventListener("keydown", async (e) => {
     if (e.key === "Escape") {
       e.preventDefault();
-      api.hideWindow();
+      if (inputEl.value.length > 0) {
+        inputEl.value = "";
+        currentResults = [];
+        selectedIndex = 0;
+        updateVisibility("");
+        renderResults();
+      } else {
+        api.hideWindow();
+      }
     } else if (e.key === "," && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       api.openSettings();
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
-      if (selectedIndex < currentResults.length - 1) {
-        selectedIndex++;
+      if (currentResults.length > 0) {
+        selectedIndex = (selectedIndex + 1) % currentResults.length;
         updateSelection();
       }
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (selectedIndex > 0) {
-        selectedIndex--;
+      if (currentResults.length > 0) {
+        selectedIndex = (selectedIndex - 1 + currentResults.length) % currentResults.length;
         updateSelection();
       }
     } else if (e.key === "Enter") {
@@ -202,51 +330,47 @@ window.addEventListener("DOMContentLoaded", () => {
           isAiRunning = true;
           hasAiResponded = false;
           const aiContent = document.getElementById("ai-content");
-          aiContent.innerHTML = `<div style="text-align: center; margin-top: 20px; color: var(--accent-bar);">Thinking...</div>`;
-          
+          aiContent.innerHTML = `<div style="text-align: center; margin-top: 24px; color: var(--accent-bar); font-weight: 500;">Thinking...</div>`;
+
           let fileContext = "";
           if (currentResults.length > 0) {
-             const selected = currentResults[selectedIndex];
-             if (!selected.is_app && !selected.is_calc && !selected.is_websearch && !selected.is_intent) {
-                 fileContext = await api.readFileContext(selected.path);
-             }
+            const selected = currentResults[selectedIndex];
+            if (selected && !selected.is_app && !selected.is_calc && !selected.is_websearch && !selected.is_intent && selected.path) {
+              try {
+                fileContext = await api.readFileContext(selected.path);
+              } catch (_) {}
+            }
           }
           let combinedQuery = aiQuery;
           if (fileContext) {
-              combinedQuery = `Context from selected file:\n${fileContext}\n\nUser Question: ${aiQuery}`;
+            combinedQuery = `Context from selected file:\n${fileContext}\n\nUser Question: ${aiQuery}`;
           }
           api.askAi(combinedQuery);
         }
-      } else {
-        if (currentResults.length > 0) {
-          const selected = currentResults[selectedIndex];
-          if (e.altKey) {
-            // Alt+Enter: Copy target path/url or calculation value
-            const target = selected.path || selected.url || selected.value || selected.name;
-            if (target) {
-              await navigator.clipboard.writeText(target);
-              await api.hideWindow();
+      } else if (currentResults.length > 0) {
+        const selected = currentResults[selectedIndex];
+        if (!selected) return;
+        if (e.altKey) {
+          const target = selected.path || selected.url || selected.value || selected.name;
+          if (target) {
+            await navigator.clipboard.writeText(target);
+            resetAndHide();
+          }
+        } else if (e.ctrlKey) {
+          if (selected.path) {
+            const parentDir = selected.path.substring(
+              0,
+              Math.max(selected.path.lastIndexOf("/"), selected.path.lastIndexOf("\\"))
+            );
+            if (parentDir) {
+              await api.openResult({ name: "Folder", path: parentDir, is_app: false });
+              resetSearchState();
             }
-          } else if (e.ctrlKey) {
-            // Ctrl+Enter: Open containing folder if path exists
-            if (selected.path) {
-              const parentDir = selected.path.substring(0, Math.max(selected.path.lastIndexOf('/'), selected.path.lastIndexOf('\\')));
-              if (parentDir) {
-                await api.openResult({ name: "Folder", path: parentDir, is_app: false });
-              }
-            } else {
-              openResult(selected);
-            }
-          } else if (selected.is_intent) {
-            await api.executeSystemIntent(selected.action);
-            inputEl.value = "";
-            currentResults = [];
-            updateVisibility("");
-            renderResults();
-            await api.hideWindow();
           } else {
             openResult(selected);
           }
+        } else {
+          openResult(selected);
         }
       }
     }
@@ -255,26 +379,24 @@ window.addEventListener("DOMContentLoaded", () => {
   const settingsBtn = document.getElementById("settings-btn");
   if (settingsBtn) {
     settingsBtn.addEventListener("click", () => {
-      inputEl.value = "";
-      currentResults = [];
-      updateVisibility("");
-      renderResults();
+      resetSearchState();
       api.openSettings();
     });
   }
 
-  // Focus input when window gains focus
   window.addEventListener("focus", () => {
     inputEl.focus();
-    const len = inputEl.value.length;
-    inputEl.setSelectionRange(len, len);
   });
 
-  // Keep focus locked to the search input within the window
   document.addEventListener("mousedown", (e) => {
-    const settingsBtn = document.getElementById("settings-btn");
-    if (e.target !== settingsBtn && !settingsBtn?.contains(e.target)) {
-      // Small timeout to allow other click events (like result selection) to register first
+    const settingsBtnEl = document.getElementById("settings-btn");
+    const clearBtnEl = document.getElementById("clear-btn");
+    if (
+      e.target !== settingsBtnEl &&
+      !settingsBtnEl?.contains(e.target) &&
+      e.target !== clearBtnEl &&
+      !clearBtnEl?.contains(e.target)
+    ) {
       setTimeout(() => {
         if (inputEl) inputEl.focus();
       }, 0);
@@ -282,8 +404,21 @@ window.addEventListener("DOMContentLoaded", () => {
   });
 });
 
+function resetSearchState() {
+  if (inputEl) inputEl.value = "";
+  currentResults = [];
+  selectedIndex = 0;
+  updateVisibility("");
+  renderResults();
+}
+
+async function resetAndHide() {
+  resetSearchState();
+  await api.hideWindow();
+}
+
 function evaluateMath(str) {
-  str = str.replace(/\s+/g, '');
+  str = str.replace(/\s+/g, "");
   if (!/^[0-9+\-*/().^%]+$/.test(str)) {
     return null;
   }
@@ -292,11 +427,11 @@ function evaluateMath(str) {
   }
 
   let index = 0;
-  
+
   function peek() {
     return index < str.length ? str[index] : null;
   }
-  
+
   function consume(char) {
     if (peek() === char) {
       index++;
@@ -304,17 +439,17 @@ function evaluateMath(str) {
     }
     return false;
   }
-  
+
   function parseExpression() {
     let val = parseTerm();
     if (val === null) return null;
-    
+
     while (true) {
-      if (consume('+')) {
+      if (consume("+")) {
         let right = parseTerm();
         if (right === null) return null;
         val += right;
-      } else if (consume('-')) {
+      } else if (consume("-")) {
         let right = parseTerm();
         if (right === null) return null;
         val -= right;
@@ -324,22 +459,22 @@ function evaluateMath(str) {
     }
     return val;
   }
-  
+
   function parseTerm() {
     let val = parseFactor();
     if (val === null) return null;
-    
+
     while (true) {
-      if (consume('*')) {
+      if (consume("*")) {
         let right = parseFactor();
         if (right === null) return null;
         val *= right;
-      } else if (consume('/')) {
+      } else if (consume("/")) {
         let right = parseFactor();
         if (right === null) return null;
         if (right === 0) return null;
         val /= right;
-      } else if (consume('%')) {
+      } else if (consume("%")) {
         let right = parseFactor();
         if (right === null) return null;
         val %= right;
@@ -349,147 +484,149 @@ function evaluateMath(str) {
     }
     return val;
   }
-  
+
   function parseFactor() {
     let val = parseBase();
     if (val === null) return null;
-    
-    if (consume('^')) {
+
+    if (consume("^")) {
       let exponent = parseFactor();
       if (exponent === null) return null;
       val = Math.pow(val, exponent);
     }
     return val;
   }
-  
+
   function parseBase() {
-    if (consume('(')) {
+    if (consume("(")) {
       let val = parseExpression();
       if (val === null) return null;
-      if (!consume(')')) return null;
+      if (!consume(")")) return null;
       return val;
     }
-    
-    if (consume('-')) {
+
+    if (consume("-")) {
       let val = parseBase();
       return val === null ? null : -val;
     }
-    
-    if (consume('+')) {
+
+    if (consume("+")) {
       return parseBase();
     }
-    
+
     let start = index;
     while (peek() !== null && /[0-9.]/.test(peek())) {
       index++;
     }
-    
+
     if (start === index) {
       return null;
     }
-    
+
     let numStr = str.substring(start, index);
     let val = parseFloat(numStr);
     if (isNaN(val)) return null;
     return val;
   }
-  
+
   try {
     let result = parseExpression();
     if (index === str.length && result !== null && !isNaN(result) && isFinite(result)) {
       return result;
     }
-  } catch (e) {}
+  } catch (_) {}
   return null;
 }
 
-async function search(query) {
-  if (!query.trim()) {
+async function search(rawQuery) {
+  if (!rawQuery.trim()) {
     currentResults = [];
     selectedIndex = 0;
     updateVisibility("");
     renderResults();
     return;
   }
-  
-  if (query.startsWith("/")) {
-    const action = query.substring(1).trim().toLowerCase();
-    const systemIntents = [
-      "lock", "logout", "reboot", "restart", "shutdown", "poweroff", "sleep", "suspend",
-      "volume_up", "volume_down", "volume_mute", "mute",
-      "media_play_pause", "play_pause", "media_next", "next", "media_prev", "prev"
-    ];
-    if (systemIntents.includes(action)) {
-      currentResults = [{
-        name: `System Intent: ${action.replace('_', ' ').toUpperCase()}`,
-        subtitle: `Press Enter to execute OS-level system action (${action})`,
-        is_intent: true,
-        action: action
-      }];
-      selectedIndex = 0;
-      updateVisibility(query);
-      renderResults();
-      return;
-    }
+
+  // System actions mode (/ prefix)
+  if (rawQuery.startsWith("/")) {
+    const filter = rawQuery.substring(1).trim().toLowerCase();
+    const matchedIntents = SYSTEM_COMMANDS.filter(
+      (cmd) =>
+        !filter ||
+        cmd.action.includes(filter) ||
+        cmd.title.toLowerCase().includes(filter) ||
+        cmd.desc.toLowerCase().includes(filter)
+    );
+
+    currentResults = matchedIntents.map((cmd) => ({
+      name: cmd.title,
+      subtitle: `/${cmd.action} — ${cmd.desc}`,
+      is_intent: true,
+      action: cmd.action,
+    }));
+    selectedIndex = 0;
+    updateVisibility(rawQuery);
+    renderResults();
+    return;
   }
 
-  // Semantic Reranking
+  let query = rawQuery;
   let isSemantic = query.startsWith("?");
   if (isSemantic) {
     query = query.substring(1).trim();
     if (!query) {
       currentResults = [];
       selectedIndex = 0;
-      updateVisibility("");
+      updateVisibility(rawQuery);
       renderResults();
       return;
     }
   }
 
-  // Increment sequential query ID to discard stale results
   const mySearchId = ++searchId;
 
   try {
     const results = await api.search(query);
-    if (mySearchId === searchId) {
-      currentResults = results;
-      
-      const calcResult = evaluateMath(query);
-      if (calcResult !== null) {
-        const formattedResult = calcResult.toLocaleString(undefined, { maximumFractionDigits: 10 });
-        const calcItem = {
-          name: formattedResult,
-          subtitle: `Calculator: ${query}`,
-          is_app: false,
-          is_calc: true,
-          value: calcResult.toString(),
-        };
-        currentResults.unshift(calcItem);
-      }
-      
+    if (mySearchId !== searchId) return;
 
-      if (isSemantic && currentResults.length > 0) {
-        try {
-          // Tell UI we are reranking
-          updateVisibility(query);
-          
-          const sortedIndices = await calculateEmbeddings(query, currentResults);
-          
-          // Reorder the currentResults array based on the indices
+    currentResults = results || [];
+
+    const calcResult = evaluateMath(query);
+    if (calcResult !== null) {
+      const formattedResult = calcResult.toLocaleString(undefined, { maximumFractionDigits: 10 });
+      const calcItem = {
+        name: formattedResult,
+        subtitle: `=${calcResult} • Press Enter to copy result`,
+        is_app: false,
+        is_calc: true,
+        value: calcResult.toString(),
+      };
+      currentResults.unshift(calcItem);
+    }
+
+    selectedIndex = 0;
+    renderResults();
+
+    // Perform semantic reranking asynchronously if ? prefix used and AI indexing enabled
+    if (isSemantic && appConfig.enable_ai_indexing !== false && currentResults.length > 1) {
+      try {
+        const sortedIndices = await calculateEmbeddings(query, currentResults);
+        if (mySearchId === searchId && Array.isArray(sortedIndices)) {
           const newResults = [];
           for (let i = 0; i < sortedIndices.length; i++) {
+            if (currentResults[sortedIndices[i]]) {
               newResults.push(currentResults[sortedIndices[i]]);
+            }
           }
-          currentResults = newResults;
-          
-        } catch(e) {
-          console.error("Semantic search failed", e);
+          if (newResults.length === currentResults.length) {
+            currentResults = newResults;
+            selectedIndex = 0;
+            renderResults();
+          }
         }
+      } catch (e) {
+        console.error("Semantic search failed:", e);
       }
-      
-      selectedIndex = 0;
-
-      renderResults();
     }
   } catch (error) {
     console.error("Search error:", error);
@@ -497,14 +634,15 @@ async function search(query) {
       const calcResult = evaluateMath(query);
       if (calcResult !== null) {
         const formattedResult = calcResult.toLocaleString(undefined, { maximumFractionDigits: 10 });
-        const calcItem = {
-          name: formattedResult,
-          subtitle: `Calculator: ${query}`,
-          is_app: false,
-          is_calc: true,
-          value: calcResult.toString(),
-        };
-        currentResults = [calcItem];
+        currentResults = [
+          {
+            name: formattedResult,
+            subtitle: `Calculator: ${query}`,
+            is_app: false,
+            is_calc: true,
+            value: calcResult.toString(),
+          },
+        ];
         selectedIndex = 0;
         renderResults();
       }
@@ -512,65 +650,74 @@ async function search(query) {
   }
 }
 
-// SVG icons for file types
-const FILE_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>`;
-const APP_ICON_FALLBACK = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>`;
-const CALC_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="16" y1="14" x2="16" y2="18"/><path d="M16 10h.01"/><path d="M12 10h.01"/><path d="M8 10h.01"/><path d="M12 14h.01"/><path d="M8 14h.01"/><path d="M12 18h.01"/><path d="M8 18h.01"/></svg>`;
-const WEB_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`;
-const SETTINGS_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>`;
+// SVG icons for result types
+const FILE_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>`;
+const APP_ICON_FALLBACK = `<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>`;
+const CALC_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="16" y1="14" x2="16" y2="18"/><path d="M16 10h.01"/><path d="M12 10h.01"/><path d="M8 10h.01"/><path d="M12 14h.01"/><path d="M8 14h.01"/><path d="M12 18h.01"/><path d="M8 18h.01"/></svg>`;
+const WEB_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`;
+const SETTINGS_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>`;
+const INTENT_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`;
 
 function renderResults() {
   resultsEl.innerHTML = "";
 
-  // Append a sliding selection backdrop element
   const backdrop = document.createElement("div");
   backdrop.className = "selection-backdrop";
   resultsEl.appendChild(backdrop);
 
+  if (resultsCountEl) {
+    resultsCountEl.textContent =
+      currentResults.length > 0
+        ? `${currentResults.length} ${currentResults.length === 1 ? "result" : "results"}`
+        : "No matches";
+  }
+
   if (currentResults.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty-results";
+    empty.textContent = "No matching results found.";
+    resultsEl.appendChild(empty);
     updateSelection();
+    adjustResultsWindowHeight();
     return;
   }
 
-  const calcs = currentResults.filter(r => r.is_calc);
-  const apps = currentResults.filter(r => r.is_app);
-  const websearches = currentResults.filter(r => r.is_websearch);
-  const settings = currentResults.filter(r => r.is_settings);
-  const files = currentResults.filter(r => !r.is_app && !r.is_calc && !r.is_websearch && !r.is_settings);
-
-  let flatIndex = 0;
-
-  // Determine category groupings
   const categories = {
-    intents: { name: "System Actions", items: currentResults.filter(r => r.is_intent) },
-    calcs: { name: "Calculator", items: currentResults.filter(r => r.is_calc) },
-    apps: { name: "Applications", items: currentResults.filter(r => r.is_app) },
-    settings: { name: "Settings", items: currentResults.filter(r => r.is_settings) },
-    websearches: { name: "Web Search", items: currentResults.filter(r => r.is_websearch) },
-    files: { name: "Files", items: currentResults.filter(r => !r.is_app && !r.is_calc && !r.is_websearch && !r.is_settings && !r.is_intent) }
+    intents: { name: "System Actions", items: currentResults.filter((r) => r.is_intent) },
+    calcs: { name: "Calculator", items: currentResults.filter((r) => r.is_calc) },
+    apps: { name: "Applications", items: currentResults.filter((r) => r.is_app) },
+    settings: { name: "Settings", items: currentResults.filter((r) => r.is_settings) },
+    files: {
+      name: "Files",
+      items: currentResults.filter(
+        (r) => !r.is_app && !r.is_calc && !r.is_websearch && !r.is_settings && !r.is_intent
+      ),
+    },
+    websearches: { name: "Web Search", items: currentResults.filter((r) => r.is_websearch) },
   };
 
-  // Helper to determine category key for a result item
   const getCategoryKey = (r) => {
-    if (r.is_intent) return 'intents';
-    if (r.is_calc) return 'calcs';
-    if (r.is_app) return 'apps';
-    if (r.is_settings) return 'settings';
-    if (r.is_websearch) return 'websearches';
-    return 'files';
+    if (r.is_intent) return "intents";
+    if (r.is_calc) return "calcs";
+    if (r.is_app) return "apps";
+    if (r.is_settings) return "settings";
+    if (r.is_websearch) return "websearches";
+    return "files";
   };
 
-  // Determine rendering order based on the appearance order in currentResults
   const categoryOrder = [];
-  currentResults.forEach(r => {
+  currentResults.forEach((r) => {
     const key = getCategoryKey(r);
     if (!categoryOrder.includes(key)) {
       categoryOrder.push(key);
     }
   });
 
-  // Render categories in dynamic top-result order
-  categoryOrder.forEach(key => {
+  // Rebuild currentResults in rendered visual order so keyboard navigation matches visual order
+  const orderedResults = [];
+  let flatIndex = 0;
+
+  categoryOrder.forEach((key) => {
     const cat = categories[key];
     if (cat && cat.items.length > 0) {
       const header = document.createElement("div");
@@ -578,15 +725,17 @@ function renderResults() {
       header.textContent = cat.name;
       resultsEl.appendChild(header);
 
-      cat.items.forEach(result => {
+      cat.items.forEach((result) => {
         const itemIndex = flatIndex++;
+        orderedResults.push(result);
         resultsEl.appendChild(createResultItem(result, itemIndex));
       });
     }
   });
 
-  // Setup initial selection & sliding backdrop positions
+  currentResults = orderedResults;
   updateSelection();
+  adjustResultsWindowHeight();
 }
 
 function createResultItem(result, idx) {
@@ -595,12 +744,13 @@ function createResultItem(result, idx) {
   if (result.is_calc) item.classList.add("result-item-calc");
   item.dataset.index = idx;
 
-  // Icon
   const iconWrap = document.createElement("div");
   iconWrap.className = "result-icon";
 
   if (result.is_calc) {
     iconWrap.innerHTML = CALC_ICON;
+  } else if (result.is_intent) {
+    iconWrap.innerHTML = INTENT_ICON;
   } else if (result.is_websearch) {
     iconWrap.innerHTML = WEB_ICON;
   } else if (result.is_settings) {
@@ -608,40 +758,42 @@ function createResultItem(result, idx) {
   } else if (result.is_app && result.icon_data) {
     const img = document.createElement("img");
     img.src = result.icon_data;
-    img.width = 28;
-    img.height = 28;
-    img.style.borderRadius = "6px";
-    img.onerror = () => { iconWrap.innerHTML = APP_ICON_FALLBACK; };
+    img.width = 22;
+    img.height = 22;
+    img.onerror = () => {
+      iconWrap.innerHTML = APP_ICON_FALLBACK;
+    };
     iconWrap.appendChild(img);
   } else if (result.is_app) {
     iconWrap.innerHTML = APP_ICON_FALLBACK;
+  } else if (result.icon_data) {
+    const img = document.createElement("img");
+    img.src = result.icon_data;
+    img.width = 22;
+    img.height = 22;
+    img.onerror = () => {
+      iconWrap.innerHTML = FILE_ICON;
+    };
+    iconWrap.appendChild(img);
   } else {
     iconWrap.innerHTML = FILE_ICON;
   }
   item.appendChild(iconWrap);
 
-  // Text
   const textContainer = document.createElement("div");
   textContainer.className = "result-text";
 
   const name = document.createElement("div");
   name.className = "result-name";
   name.textContent = result.name;
-
   textContainer.appendChild(name);
 
   if (result.subtitle) {
     const subtitle = document.createElement("div");
     subtitle.className = "result-subtitle";
-    // For files, shorten the path by replacing home dir
     let sub = result.subtitle;
-    const home = "/home/";
-    if (!result.is_app && sub.startsWith(home)) {
-      const afterHome = sub.substring(home.length);
-      const slashIdx = afterHome.indexOf("/");
-      if (slashIdx !== -1) {
-        sub = "~" + afterHome.substring(slashIdx);
-      }
+    if (!result.is_app && sub) {
+      sub = sub.replace(/^(?:[A-Za-z]:[\\/]Users[\\/][^\\/]+|\/home\/[^/]+)/, "~");
     }
     subtitle.textContent = sub;
     textContainer.appendChild(subtitle);
@@ -649,21 +801,32 @@ function createResultItem(result, idx) {
 
   item.appendChild(textContainer);
 
-  // Click to select, second click to open (hover selection removed)
-  item.addEventListener("click", () => {
-    if (selectedIndex === idx) {
-      openResult(result);
-    } else {
+  const badge = document.createElement("span");
+  badge.className = "result-badge";
+  if (result.is_calc) badge.textContent = "Copy";
+  else if (result.is_intent) badge.textContent = "Run";
+  else if (result.is_websearch) badge.textContent = "Web";
+  else if (result.is_settings) badge.textContent = "Configure";
+  else if (result.is_app) badge.textContent = "Launch";
+  else badge.textContent = "Open";
+  item.appendChild(badge);
+
+  item.addEventListener("mousemove", () => {
+    if (selectedIndex !== idx) {
       selectedIndex = idx;
-      updateSelection();
+      updateSelection(false);
     }
+  });
+
+  item.addEventListener("click", () => {
+    selectedIndex = idx;
+    openResult(result);
   });
 
   return item;
 }
 
-// In-place UI selection updates: completely eliminates DOM rebuilding during navigations!
-function updateSelection() {
+function updateSelection(scrollIntoView = true) {
   const items = resultsEl.querySelectorAll(".result-item");
   let selectedEl = null;
 
@@ -677,11 +840,9 @@ function updateSelection() {
     }
   });
 
-  // Smooth sliding backdrop transition
   updateBackdrop(selectedEl);
 
-  // Fast scrolling anchor alignment
-  if (selectedEl) {
+  if (selectedEl && scrollIntoView) {
     selectedEl.scrollIntoView({ block: "nearest" });
   }
 }
@@ -706,30 +867,39 @@ async function openResult(result) {
     } catch (error) {
       console.error("Failed to copy to clipboard:", error);
     }
-    inputEl.value = "";
-    currentResults = [];
-    updateVisibility("");
-    renderResults();
-    await api.hideWindow();
+    await resetAndHide();
+    return;
+  }
+
+  if (result.is_intent) {
+    try {
+      await api.executeSystemIntent(result.action);
+    } catch (error) {
+      console.error("Failed to run system intent:", error);
+    }
+    await resetAndHide();
     return;
   }
 
   try {
     await api.openResult(result);
-    inputEl.value = "";
-    currentResults = [];
-    updateVisibility("");
-    renderResults();
+    resetSearchState();
   } catch (error) {
     console.error("Open error:", error);
   }
 }
 
-// Helper to convert hex to rgba strings
 function hexToRgba(hex, alpha) {
-  if (!hex || typeof hex !== 'string') return hex;
-  if (!hex.startsWith('#')) return hex;
-  hex = hex.replace('#', '');
+  if (!hex || typeof hex !== "string") return hex;
+  hex = hex.trim();
+  if (!hex.startsWith("#")) {
+    const match = hex.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+    if (match) {
+      return `rgba(${match[1]}, ${match[2]}, ${match[3]}, ${alpha})`;
+    }
+    return hex;
+  }
+  hex = hex.replace("#", "");
   if (hex.length === 3) {
     hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
   }
@@ -739,26 +909,71 @@ function hexToRgba(hex, alpha) {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+let hasDesktopBackdrop = false;
+let currentBlurVal = 20;
+let currentTransparencyVal = 15;
+
+function setDesktopBackdropUri(uri) {
+  const backdropEl = document.getElementById("desktop-backdrop");
+  if (!backdropEl) return;
+  if (uri) {
+    backdropEl.style.backgroundImage = `url("${uri}")`;
+    hasDesktopBackdrop = true;
+  } else {
+    hasDesktopBackdrop = false;
+  }
+  backdropEl.style.opacity =
+    hasDesktopBackdrop && currentBlurVal > 0 && currentTransparencyVal > 0 ? "1" : "0";
+}
+
 function applyTheme(colors) {
   if (!colors) return;
   const root = document.documentElement;
-  
-  root.style.setProperty('--text-color', colors.text_color || '#f4f4f5');
-  root.style.setProperty('--text-dim', colors.text_dim || '#a1a1aa');
-  root.style.setProperty('--accent-bg', colors.accent_bg || 'rgba(139, 92, 246, 0.15)');
-  root.style.setProperty('--accent-bar', colors.accent_bar || '#8560f6');
-  root.style.setProperty('--glow-color', colors.glow_color || 'rgba(139, 92, 246, 0.12)');
-  
-  if (colors.border_radius !== undefined) {
-    root.style.setProperty('--radius', `${colors.border_radius}px`);
+
+  const accentBar = colors.accent_bar || "#6366f1";
+  const accentBg = colors.accent_bg || hexToRgba(accentBar, 0.16);
+  const glowColor = colors.glow_color || hexToRgba(accentBar, 0.25);
+
+  root.style.setProperty("--text-color", colors.text_color || "#f8fafc");
+  root.style.setProperty("--text-dim", colors.text_dim || "#94a3b8");
+  root.style.setProperty("--accent-bar", accentBar);
+  root.style.setProperty("--accent-bg", accentBg);
+  root.style.setProperty("--glow-color", glowColor);
+
+  const radius = colors.border_radius !== undefined ? Number(colors.border_radius) : 14;
+  root.style.setProperty("--radius", `${radius}px`);
+  root.style.setProperty("--radius-inner", `${Math.max(4, Math.round(radius * 0.65))}px`);
+
+  const blur = colors.backdrop_blur !== undefined ? Number(colors.backdrop_blur) : 20;
+  const transparency =
+    colors.transparency !== undefined
+      ? Number(colors.transparency)
+      : blur > 0
+      ? Math.min(45, Math.max(20, Math.round(blur * 1.1)))
+      : 0;
+
+  currentBlurVal = blur;
+  currentTransparencyVal = transparency;
+
+  const alpha =
+    transparency <= 0
+      ? 1.0
+      : Math.max(0.1, Math.min(0.92, Math.pow((100 - transparency) / 100, 1.45)));
+  const bgColor = hexToRgba(colors.bg_color || "#181a24", Number(alpha.toFixed(2)));
+
+  root.style.setProperty("--backdrop-blur", `${blur}px`);
+  root.style.setProperty("--bg-color", bgColor);
+
+  const backdropEl = document.getElementById("desktop-backdrop");
+  if (backdropEl) {
+    backdropEl.style.opacity =
+      hasDesktopBackdrop && blur > 0 && transparency > 0 ? "1" : "0";
   }
-  
-  let bgColor = colors.bg_color || '#121420';
-  if (colors.backdrop_blur !== undefined) {
-    if (colors.backdrop_blur > 0) {
-      bgColor = hexToRgba(bgColor, 0.92);
-    }
-    root.style.setProperty('--backdrop-blur', `${colors.backdrop_blur}px`);
-  }
-  root.style.setProperty('--bg-color', bgColor);
+
+  api.applyWindowEffects({
+    ...colors,
+    border_radius: radius,
+    backdrop_blur: blur,
+    transparency,
+  })?.catch?.(() => {});
 }

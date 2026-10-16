@@ -1,8 +1,7 @@
-use base64::Engine;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 #[derive(serde::Serialize, Clone)]
@@ -28,12 +27,11 @@ pub struct AppResult {
 }
 
 struct CacheData {
-    apps: Vec<AppResult>,
+    apps: Arc<Vec<AppResult>>,
     dir_modified_times: HashMap<PathBuf, Option<SystemTime>>,
 }
 
 static APPS_CACHE: Mutex<Option<CacheData>> = Mutex::new(None);
-static ICON_SEARCH_DIRS: OnceLock<Vec<String>> = OnceLock::new();
 
 /// Get standard application directories (Linux .desktop / Windows Start Menu).
 fn get_application_dirs() -> Vec<PathBuf> {
@@ -101,7 +99,11 @@ fn get_application_dirs() -> Vec<PathBuf> {
     paths
 }
 
+#[cfg(not(target_os = "windows"))]
+static ICON_SEARCH_DIRS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
 /// Dynamically returns or caches hicolor apps icon directories of all sizes.
+#[cfg(not(target_os = "windows"))]
 fn get_icon_search_dirs() -> &'static [String] {
     ICON_SEARCH_DIRS.get_or_init(|| {
         let mut dirs = Vec::new();
@@ -192,10 +194,10 @@ fn get_icon_search_dirs() -> &'static [String] {
     })
 }
 
-pub fn get_apps() -> Vec<AppResult> {
+pub fn get_apps() -> Arc<Vec<AppResult>> {
     let mut cache_lock = match APPS_CACHE.lock() {
         Ok(guard) => guard,
-        Err(_) => return Vec::new(),
+        Err(_) => return Arc::new(Vec::new()),
     };
 
     let dirs = get_application_dirs();
@@ -229,17 +231,18 @@ pub fn get_apps() -> Vec<AppResult> {
             scan_app_dir(dir, &mut apps, &mut seen_names);
         }
 
+        let arc_apps = Arc::new(apps);
         *cache_lock = Some(CacheData {
-            apps: apps.clone(),
+            apps: arc_apps.clone(),
             dir_modified_times,
         });
 
-        apps
+        arc_apps
     } else {
         cache_lock
             .as_ref()
             .map(|data| data.apps.clone())
-            .unwrap_or_default()
+            .unwrap_or_else(|| Arc::new(Vec::new()))
     }
 }
 
@@ -471,6 +474,7 @@ fn resolve_icon_to_data_uri(icon_name: &str) -> Option<String> {
     }
 }
 
+#[allow(dead_code)]
 mod dirs {
     pub fn home_dir() -> Option<std::path::PathBuf> {
         directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf())

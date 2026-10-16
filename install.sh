@@ -335,6 +335,21 @@ EOF
 
 chmod +x "$CATALOG_ENTRY"
 
+SETTINGS_ENTRY="$HOME/.local/share/applications/spotsearch-settings.desktop"
+cat > "$SETTINGS_ENTRY" <<EOF
+[Desktop Entry]
+Type=Application
+Name=SpotSearch Settings
+Comment=Configuration for SpotSearch desktop launcher
+Exec=$HOME/.local/bin/spotsearch --settings
+Icon=spotsearch
+Terminal=false
+Categories=Utility;Settings;
+StartupNotify=false
+EOF
+
+chmod +x "$SETTINGS_ENTRY"
+
 # Update desktop application database if utility exists
 if command -v update-desktop-database &> /dev/null; then
     update-desktop-database "$HOME/.local/share/applications" || true

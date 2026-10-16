@@ -9,6 +9,7 @@ export const api = {
   search: (query) => getTauri().core?.invoke("search", { query }),
   openResult: (result) => getTauri().core?.invoke("open_result", { result }),
   hideWindow: () => getTauri().core?.invoke("hide_window"),
+  setWindowHeight: (height) => getTauri().core?.invoke("set_window_height", { height }),
 
   // AI Assistant
   askAi: (query) => getTauri().core?.invoke("ask_ai", { query }),
@@ -19,12 +20,18 @@ export const api = {
   // Settings & Configuration
   getConfig: () => getTauri().core?.invoke("get_config"),
   saveConfig: (newConfig) => getTauri().core?.invoke("save_config", { newConfig }),
+  rebuildIndex: () => getTauri().core?.invoke("rebuild_index"),
   openSettings: () => getTauri().core?.invoke("open_settings"),
+  closeSettings: () => getTauri().core?.invoke("close_settings"),
+  applyWindowEffects: (theme) => getTauri().core?.invoke("apply_window_effects", { theme }),
+  getDesktopBackdrop: () => getTauri().core?.invoke("get_desktop_backdrop"),
   registerShortcut: () => getTauri().core?.invoke("register_shortcut"),
   unregisterShortcut: () => getTauri().core?.invoke("unregister_shortcut"),
+  setShortcut: (shortcut, enabled) => getTauri().core?.invoke("set_shortcut", { shortcut, enabled }),
   getInstalledTerminals: () => getTauri().core?.invoke("get_installed_terminals"),
 
   // Updates
+  getAppVersion: () => getTauri().core?.invoke("get_app_version"),
   checkForUpdates: () => getTauri().core?.invoke("check_for_updates"),
   applyUpdate: () => getTauri().core?.invoke("apply_update"),
 
