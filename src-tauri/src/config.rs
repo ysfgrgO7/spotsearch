@@ -73,6 +73,10 @@ fn default_enable_ai_indexing() -> bool {
     true
 }
 
+fn default_autostart() -> bool {
+    false
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct AppConfig {
@@ -97,6 +101,8 @@ pub struct AppConfig {
     pub terminal_apps: Vec<String>,
     #[serde(default = "default_enable_ai_indexing")]
     pub enable_ai_indexing: bool,
+    #[serde(default = "default_autostart")]
+    pub autostart: bool,
 }
 
 impl Default for AppConfig {
@@ -156,6 +162,19 @@ impl Default for AppConfig {
                 "snap",
                 ".thumbnails",
                 ".Trash-1000",
+                ".antigravity",
+                ".antigravity-ide",
+                ".gemini",
+                ".copilot",
+                ".vscode",
+                ".vscode-shared",
+                ".redhat",
+                "Cookies",
+                "NetHood",
+                "PrintHood",
+                "Recent",
+                "SendTo",
+                "Templates",
             ]
             .into_iter()
             .map(String::from)
@@ -176,6 +195,7 @@ impl Default for AppConfig {
             terminal: default_terminal(),
             terminal_apps: default_terminal_apps(),
             enable_ai_indexing: default_enable_ai_indexing(),
+            autostart: default_autostart(),
         }
     }
 }

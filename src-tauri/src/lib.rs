@@ -461,7 +461,9 @@ pub fn run() {
             commands::check_agy_status,
             commands::read_file_context,
             commands::execute_system_intent,
-            commands::set_window_height
+            commands::set_window_height,
+            commands::is_autostart_enabled,
+            commands::set_autostart
         ])
         .setup(|app| {
             // Check if application was launched directly with --settings
@@ -486,8 +488,17 @@ pub fn run() {
             let indexer_clone = indexer_instance.clone();
             let config_clone = config.clone();
 
-            // Run initial indexing (if needed) and app pre-warming in background thread
+            // Run initial indexing (if needed) and app pre-warming in low-priority background thread
+            // with a slight initial delay so the main UI window and event loop display with zero stutter.
+            let autostart_enabled = config.autostart;
             std::thread::spawn(move || {
+                // Ensure autostart state matches config if configured
+                if autostart_enabled {
+                    let _ = commands::settings::set_os_autostart(true);
+                }
+
+                // Give the UI thread 400ms to map the window and initialize WebView2
+                std::thread::sleep(Duration::from_millis(400));
                 let _ = apps::get_apps();
                 indexer_clone.build_index_if_needed(&config_clone);
             });

@@ -83,6 +83,7 @@ let currentConfig = {
   terminal: "default",
   terminal_apps: [],
   enable_ai_indexing: true,
+  autostart: false,
 };
 
 let savedConfigSnapshot = null;
@@ -93,6 +94,7 @@ const tabs = document.querySelectorAll(".tab-btn");
 const tabContents = document.querySelectorAll(".tab-content");
 const depthInput = document.getElementById("depth-input");
 const depthVal = document.getElementById("depth-val");
+const autostartInput = document.getElementById("autostart-input");
 const hideOnBlurInput = document.getElementById("hide-on-blur-input");
 const enableShortcutInput = document.getElementById("enable-shortcut-input");
 const enableAiIndexingInput = document.getElementById("enable-ai-indexing-input");
@@ -255,6 +257,9 @@ async function loadConfig() {
 
     depthInput.value = currentConfig.max_depth ?? 7;
     depthVal.textContent = currentConfig.max_depth ?? 7;
+    if (autostartInput) {
+      autostartInput.checked = !!currentConfig.autostart;
+    }
     hideOnBlurInput.checked = currentConfig.hide_on_blur !== false;
     enableShortcutInput.checked = !!currentConfig.enable_shortcut;
     if (enableAiIndexingInput) {
@@ -741,6 +746,20 @@ function setupEventListeners() {
     applyThemePreview(currentConfig.theme, true);
   });
 
+  if (autostartInput) {
+    autostartInput.addEventListener("change", async (e) => {
+      const enabled = e.target.checked;
+      currentConfig.autostart = enabled;
+      try {
+        await api.setAutostart(enabled);
+        showStatus(enabled ? "Autostart enabled" : "Autostart disabled", "success");
+      } catch (err) {
+        console.error("Failed to set autostart:", err);
+        showStatus("Autostart setting error: " + err, "error");
+      }
+    });
+  }
+
   hideOnBlurInput.addEventListener("change", (e) => {
     currentConfig.hide_on_blur = e.target.checked;
   });
@@ -1127,6 +1146,9 @@ function setupEventListeners() {
       saveBtn.textContent = "Saving...";
 
       currentConfig.max_depth = parseInt(depthInput.value, 10) || 7;
+      if (autostartInput) {
+        currentConfig.autostart = autostartInput.checked;
+      }
       currentConfig.hide_on_blur = hideOnBlurInput.checked;
       currentConfig.enable_shortcut = enableShortcutInput.checked;
       currentConfig.shortcut = shortcutInput.value.trim() || "Alt+Shift+Space";

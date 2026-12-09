@@ -231,6 +231,18 @@ impl Indexer {
 
         let mut count: usize = 0;
         {
+            // Prepare lowercased sets for O(1) exclusions checks
+            let excluded_dirs_set: std::collections::HashSet<String> = config
+                .excluded_dirs
+                .iter()
+                .map(|s| s.to_ascii_lowercase())
+                .collect();
+            let excluded_exts_set: std::collections::HashSet<String> = config
+                .excluded_extensions
+                .iter()
+                .map(|s| s.to_ascii_lowercase())
+                .collect();
+
             // Insert both the raw name and KRunner-style tokenized name for word-boundary matching
             let mut stmt = match tx.prepare(
                 "INSERT INTO files (name, name_tokens, path, extension, modified) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -252,10 +264,8 @@ impl Indexer {
                         if file_name.starts_with('.') {
                             return false;
                         }
-                        !config
-                            .excluded_dirs
-                            .iter()
-                            .any(|d| d.eq_ignore_ascii_case(file_name.as_ref()))
+                        let name_lower = file_name.to_ascii_lowercase();
+                        !excluded_dirs_set.contains(&name_lower)
                     })
                 {
                     if let Ok(entry) = entry {
@@ -263,12 +273,9 @@ impl Indexer {
                             let path = entry.path();
                             let name = path.file_name().unwrap_or_default().to_string_lossy();
                             let ext = path.extension().unwrap_or_default().to_string_lossy();
+                            let ext_lower = ext.to_ascii_lowercase();
 
-                            if config
-                                .excluded_extensions
-                                .iter()
-                                .any(|ex| ex.eq_ignore_ascii_case(ext.as_ref()))
-                            {
+                            if excluded_exts_set.contains(&ext_lower) {
                                 continue;
                             }
 

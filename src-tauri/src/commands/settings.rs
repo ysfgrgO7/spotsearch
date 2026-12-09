@@ -53,7 +53,10 @@ pub fn save_config(
     let _ = app.emit("config-updated", &new_config);
     let _ = app.emit("theme-changed", &new_config.theme);
 
-    // 5. Trigger indexer rebuild in background only when indexing settings changed
+    // 5. Update OS autostart
+    let _ = set_os_autostart(new_config.autostart);
+
+    // 6. Trigger indexer rebuild in background only when indexing settings changed
     if paths_changed {
         let indexer_clone = indexer.inner().clone();
         let new_config_clone = new_config.clone();
@@ -293,3 +296,53 @@ pub async fn get_installed_terminals() -> Vec<String> {
     .await
     .unwrap_or_else(|_| vec!["default".to_string()])
 }
+
+fn get_auto_launch_instance() -> Result<auto_launch::AutoLaunch, String> {
+    let current_exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let app_path = current_exe.to_string_lossy().to_string();
+    auto_launch::AutoLaunchBuilder::new()
+        .set_app_name("SpotSearch")
+        .set_app_path(&app_path)
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+pub fn set_os_autostart(enable: bool) -> Result<(), String> {
+    let auto = get_auto_launch_instance()?;
+    if enable {
+        if !auto.is_enabled().unwrap_or(false) {
+            auto.enable().map_err(|e| e.to_string())?;
+        }
+    } else {
+        if auto.is_enabled().unwrap_or(false) {
+            auto.disable().map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+#[command]
+pub fn is_autostart_enabled() -> bool {
+    if let Ok(auto) = get_auto_launch_instance() {
+        auto.is_enabled().unwrap_or(false)
+    } else {
+        false
+    }
+}
+
+#[command]
+pub fn set_autostart(
+    app: AppHandle,
+    enabled: bool,
+    config_state: State<'_, Mutex<AppConfig>>,
+) -> Result<(), String> {
+    set_os_autostart(enabled)?;
+    let mut config = config_state.lock().unwrap();
+    config.autostart = enabled;
+    config.save().map_err(|e| e.to_string())?;
+    let updated = config.clone();
+    drop(config);
+    let _ = app.emit("config-updated", &updated);
+    Ok(())
+}
+

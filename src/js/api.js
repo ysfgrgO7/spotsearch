@@ -29,6 +29,8 @@ export const api = {
   unregisterShortcut: () => getTauri().core?.invoke("unregister_shortcut"),
   setShortcut: (shortcut, enabled) => getTauri().core?.invoke("set_shortcut", { shortcut, enabled }),
   getInstalledTerminals: () => getTauri().core?.invoke("get_installed_terminals"),
+  isAutostartEnabled: () => getTauri().core?.invoke("is_autostart_enabled"),
+  setAutostart: (enabled) => getTauri().core?.invoke("set_autostart", { enabled }),
 
   // Updates
   getAppVersion: () => getTauri().core?.invoke("get_app_version"),
